@@ -1,0 +1,244 @@
+﻿@page "/diagnostics"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.IdentityModel.Tokens.Jwt
+@inject IAuthService AuthService
+@inject ApiService ApiService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject HomeACCBlazor.Configuration.ApiSettings ApiSettings
+@inject HomeACCBlazor.Configuration.GoogleAuthSettings GoogleSettings
+@inject Microsoft.Extensions.Options.IOptions<HomeACCBlazor.Configuration.AzureOpenAISettings> OpenAISettings
+
+<PageTitle>Diagnostics - HomeACC</PageTitle>
+
+<h3>System Diagnostics</h3>
+
+<button class="btn-primary" @onclick="RunDiagnostics">Run Diagnostics</button>
+
+<div class="diagnostics-container">
+    <h4>Configuration</h4>
+    <pre>@configInfo</pre>
+
+    <h4>Azure OpenAI Configuration</h4>
+    <pre>@openAIInfo</pre>
+
+    <h4>Authentication State</h4>
+    <pre>@authInfo</pre>
+
+    <h4>Token Details</h4>
+    <pre>@tokenInfo</pre>
+
+    <h4>API Test</h4>
+    <pre>@apiInfo</pre>
+
+    <h4>Console Logs</h4>
+    <pre>@logs</pre>
+</div>
+
+@code {
+    private string configInfo = "Click 'Run Diagnostics' to start...";
+    private string openAIInfo = "";
+    private string authInfo = "";
+    private string tokenInfo = "";
+    private string apiInfo = "";
+    private string logs = "";
+
+    private async Task RunDiagnostics()
+    {
+        logs = "Starting diagnostics...\n";
+        StateHasChanged();
+
+        // 1. Configuration
+        try
+        {
+            configInfo = $@"Google Client ID (Blazor): {GoogleSettings.ClientId?.Substring(0, Math.Min(30, GoogleSettings.ClientId.Length))}...
+Full Client ID: {GoogleSettings.ClientId}
+API Base URL: {ApiSettings.BaseUrl}
+Scopes: {string.Join(", ", GoogleSettings.Scopes)}";
+            LogMessage("✓ Configuration loaded");
+        }
+        catch (Exception ex)
+        {
+            configInfo = $"ERROR: {ex.Message}";
+            LogMessage($"✗ Configuration error: {ex.Message}");
+        }
+
+        // 2. Azure OpenAI Configuration
+        try
+        {
+            var settings = OpenAISettings.Value;
+            var hasEndpoint = !string.IsNullOrEmpty(settings.Endpoint);
+            var hasApiKey = !string.IsNullOrEmpty(settings.ApiKey);
+
+            openAIInfo = $@"Endpoint Configured: {hasEndpoint}
+Endpoint (masked): {MaskUrl(settings.Endpoint)}
+API Key Configured: {hasApiKey}
+API Key (masked): {MaskSecret(settings.ApiKey)}
+Deployment Name: {settings.DeploymentName}
+Model Version: {settings.ModelVersion}
+
+Status: {GetOpenAIStatus(hasEndpoint, hasApiKey)}";
+
+            LogMessage($"✓ OpenAI config checked - Endpoint: {hasEndpoint}, Key: {hasApiKey}");
+        }
+        catch (Exception ex)
+        {
+            openAIInfo = $"ERROR: {ex.Message}";
+            LogMessage($"✗ OpenAI config error: {ex.Message}");
+        }
+
+        // 3. Authentication
+        try
+        {
+            await Task.Delay(300);
+
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+            var userName = authState.User?.Identity?.Name ?? "N/A";
+
+            var userProfile = await AuthService.GetUserProfileAsync();
+            var token = await AuthService.GetAccessTokenAsync();
+
+            authInfo = $@"Is Authenticated: {isAuthenticated}
+User Name: {userName}
+Profile Loaded: {userProfile != null}
+Profile Name: {userProfile?.Name ?? "N/A"}
+Profile Email: {userProfile?.Email ?? "N/A"}
+Token Present: {!string.IsNullOrEmpty(token)}
+Token Length: {token?.Length ?? 0}";
+
+            // 4. Decode Token
+            if (!string.IsNullOrEmpty(token))
+            {
+                try
+                {
+                    var handler = new JwtSecurityTokenHandler();
+                    var jwtToken = handler.ReadJwtToken(token);
+
+                    var issuer = jwtToken.Issuer;
+                    var audiences = string.Join(", ", jwtToken.Audiences);
+                    var subject = jwtToken.Claims.FirstOrDefault(c => c.Type == "sub")?.Value;
+                    var email = jwtToken.Claims.FirstOrDefault(c => c.Type == "email")?.Value;
+                    var azp = jwtToken.Claims.FirstOrDefault(c => c.Type == "azp")?.Value;
+                    var expiry = jwtToken.ValidTo;
+
+                    tokenInfo = $@"Token Type: {(token.Split('.').Length == 3 ? "JWT" : "Unknown")}
+Issuer: {issuer}
+Audience(s): {audiences}
+Subject (sub): {subject}
+Email: {email}
+Authorized Party (azp): {azp}
+Expires: {expiry:yyyy-MM-dd HH:mm:ss UTC}
+Is Expired: {expiry < DateTime.UtcNow}
+
+All Claims:
+{string.Join("\n", jwtToken.Claims.Select(c => $"  {c.Type}: {c.Value}"))}";
+
+                    LogMessage($"✓ Token decoded - Audience: {audiences}");
+                }
+                catch (Exception ex)
+                {
+                    tokenInfo = $"ERROR decoding token: {ex.Message}";
+                    LogMessage($"✗ Token decode error: {ex.Message}");
+                }
+            }
+            else
+            {
+                tokenInfo = "No token available";
+            }
+
+            LogMessage($"✓ Auth check complete - Authenticated: {isAuthenticated}");
+        }
+        catch (Exception ex)
+        {
+            authInfo = $"ERROR: {ex.Message}\n{ex.StackTrace}";
+            LogMessage($"✗ Auth error: {ex.Message}");
+        }
+
+        // 5. API Test
+        try
+        {
+            LogMessage("Testing API connection...");
+
+            var accounts = await ApiService.GetAccountsAsync();
+            var transactions = await ApiService.GetTransactionsAsync();
+            var categories = await ApiService.GetCategoriesAsync();
+            var budgets = await ApiService.GetBudgetsAsync();
+
+            apiInfo = $@"API Base URL: {ApiSettings.BaseUrl}
+
+Accounts Count: {accounts?.Count ?? 0}
+Transactions Count: {transactions?.Count ?? 0}
+Categories Count: {categories?.Count ?? 0}
+Budgets Count: {budgets?.Count ?? 0}
+
+Accounts: {(accounts != null ? string.Join(", ", accounts.Select(a => a.Name)) : "None")}";
+
+            LogMessage($"✓ API calls successful");
+        }
+        catch (HttpRequestException ex)
+        {
+            apiInfo = $@"HTTP ERROR: {ex.Message}
+Status: {ex.StatusCode}
+
+Possible causes for 401 Unauthorized:
+1. Google Client ID mismatch between Blazor and API
+2. Token audience (aud) doesn't match API's expected audience
+3. Token has expired
+4. API is not configured to accept this token issuer
+
+Stack Trace:
+{ex.StackTrace}";
+            LogMessage($"✗ API HTTP error: {ex.StatusCode} - {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            apiInfo = $"ERROR: {ex.Message}\n{ex.StackTrace}";
+            LogMessage($"✗ API error: {ex.Message}");
+        }
+
+        StateHasChanged();
+    }
+
+    private void LogMessage(string message)
+    {
+        var timestamp = DateTime.Now.ToString("HH:mm:ss.fff");
+        logs += $"[{timestamp}] {message}\n";
+        Console.WriteLine($"[Diagnostics {timestamp}] {message}");
+        StateHasChanged();
+    }
+
+    private string MaskUrl(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return "❌ NOT SET";
+        try
+        {
+            var uri = new Uri(url);
+            return $"{uri.Scheme}://***{uri.Host.Substring(Math.Max(0, uri.Host.Length - 20))}";
+        }
+        catch
+        {
+            return "❌ INVALID URL";
+        }
+    }
+
+    private string MaskSecret(string secret)
+    {
+        if (string.IsNullOrEmpty(secret)) return "❌ NOT SET";
+        return secret.Length > 8
+            ? $"{secret.Substring(0, 4)}...{secret.Substring(secret.Length - 4)}"
+            : "****";
+    }
+
+    private string GetOpenAIStatus(bool hasEndpoint, bool hasApiKey)
+    {
+        if (hasEndpoint && hasApiKey)
+            return "✅ CONFIGURED (Endpoint and API Key present)";
+        if (!hasEndpoint && !hasApiKey)
+            return "❌ NOT CONFIGURED (Missing both Endpoint and API Key)";
+        if (!hasEndpoint)
+            return "⚠️ PARTIAL (Missing Endpoint)";
+        return "⚠️ PARTIAL (Missing API Key)";
+    }
+}

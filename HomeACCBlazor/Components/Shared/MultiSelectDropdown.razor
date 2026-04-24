@@ -1,0 +1,87 @@
+@typeparam TValue
+@using System.Linq.Expressions
+
+<div class="multi-select-dropdown @(isOpen ? "open" : "")" @ref="dropdownElement">
+    <div class="form-control multi-select-trigger" @onclick="ToggleDropdown">
+        <span class="multi-select-value">@GetDisplayText()</span>
+        <span class="multi-select-arrow">▼</span>
+    </div>
+
+    @if (isOpen)
+    {
+        <div class="multi-select-dropdown-menu">
+            <div class="multi-select-options">
+                @if (Items != null)
+                {
+                    @foreach (var item in Items)
+                    {
+                        var itemValue = ValueSelector(item);
+                        var isSelected = SelectedValues?.Contains(itemValue) ?? false;
+
+                        <label class="multi-select-option @(isSelected ? "selected" : "")">
+                            <input type="checkbox" 
+                                   checked="@isSelected"
+                                   @onchange="@(async (ChangeEventArgs e) => await OnCheckboxChanged(itemValue, e.Value as bool? ?? false))" />
+                            <span>@TextSelector(item)</span>
+                        </label>
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public IEnumerable<object>? Items { get; set; }
+    [Parameter] public TValue[]? SelectedValues { get; set; }
+    [Parameter] public EventCallback<TValue[]> SelectedValuesChanged { get; set; }
+    [Parameter, EditorRequired] public Func<object, TValue> ValueSelector { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<object, string> TextSelector { get; set; } = default!;
+    [Parameter] public string Placeholder { get; set; } = "Select...";
+
+    private bool isOpen = false;
+    private ElementReference dropdownElement;
+
+    private void ToggleDropdown()
+    {
+        isOpen = !isOpen;
+    }
+
+    private async Task OnCheckboxChanged(TValue value, bool isChecked)
+    {
+        var selectedList = SelectedValues?.ToList() ?? new List<TValue>();
+
+        if (isChecked && !selectedList.Contains(value))
+        {
+            selectedList.Add(value);
+        }
+        else if (!isChecked && selectedList.Contains(value))
+        {
+            selectedList.Remove(value);
+        }
+
+        SelectedValues = selectedList.ToArray();
+        await SelectedValuesChanged.InvokeAsync(SelectedValues);
+    }
+
+    private string GetSelectedText()
+    {
+        if (SelectedValues == null || !SelectedValues.Any())
+            return Placeholder;
+
+        var count = SelectedValues.Length;
+        if (count == 1 && Items != null)
+        {
+            var selectedItem = Items.FirstOrDefault(i => EqualityComparer<TValue>.Default.Equals(ValueSelector(i), SelectedValues[0]));
+            if (selectedItem != null)
+                return TextSelector(selectedItem);
+        }
+
+        return $"{count} selected";
+    }
+
+    private string GetDisplayText()
+    {
+        return GetSelectedText();
+    }
+}

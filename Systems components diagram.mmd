@@ -1,0 +1,85 @@
+graph TB
+    subgraph "Client Layer"
+        BlazorUI["Blazor Web UI<br/>(HomeACCBlazor)"]
+    end
+
+    subgraph "API Gateway Layer"
+        API["ASP.NET Core API<br/>(HomeACC)"]
+        Auth["Authentication<br/>(Google OAuth 2.0)"]
+        ExMiddleware["Exception Handling<br/>Middleware"]
+    end
+
+    subgraph "Business Logic Layer"
+        AccountSvc["Account Service"]
+        TransactionSvc["Transaction Service"]
+        CategorySvc["Category Service"]
+        BudgetSvc["Budget Service"]
+        ReportSvc["Report Service"]
+        AISvc["AI Service<br/>"]
+        ImportSvc["Import Service<br/>"]
+    end
+
+    subgraph "AI Integration Layer - PLANNED"
+        AIConsultant["AI Financial Consultant<br/>(Azure OpenAI GPT-4o)"]
+        AIParser["AI Document Parser<br/>(Azure OpenAI GPT-4o)"]
+        AzureFoundry["Azure AI Foundry<br/>GPT-4o Endpoint"]
+    end
+
+    subgraph "Data Layer"
+        EFCore["Entity Framework Core"]
+        DB[(SQL Server Database)]
+    end
+
+    subgraph "External Services"
+        GoogleAuth["Google OAuth<br/>Identity Provider"]
+    end
+
+    %% Client to API
+    BlazorUI -->|HTTPS/REST API| API
+    MauiApp -->|HTTPS/REST API| API
+
+    %% API to Auth
+    API --> Auth
+    Auth --> GoogleAuth
+    API --> ExMiddleware
+
+    %% API to Services
+    API --> AccountSvc
+    API --> TransactionSvc
+    API --> CategorySvc
+    API --> BudgetSvc
+    API --> ReportSvc
+    API -.->|"Feature 1: AI Consultant"| AISvc
+    API -.->|"Feature 2: Import"| ImportSvc
+
+    %% Services to AI
+    AISvc -.-> AIConsultant
+    ImportSvc -.-> AIParser
+    AIConsultant -.-> AzureFoundry
+    AIParser -.-> AzureFoundry
+
+    %% Services to Data
+    AccountSvc --> EFCore
+    TransactionSvc --> EFCore
+    CategorySvc --> EFCore
+    BudgetSvc --> EFCore
+    ReportSvc --> EFCore
+    AISvc -.-> EFCore
+    ImportSvc -.-> EFCore
+
+    %% Data to DB
+    EFCore --> DB
+
+    classDef planned fill:#fff3cd,stroke:#856404,stroke-width:2px,stroke-dasharray: 5 5
+    classDef client fill:#d4edda,stroke:#155724,stroke-width:2px
+    classDef api fill:#cce5ff,stroke:#004085,stroke-width:2px
+    classDef service fill:#e7e7ff,stroke:#383d98,stroke-width:2px
+    classDef data fill:#f8d7da,stroke:#721c24,stroke-width:2px
+    classDef ai fill:#fff3cd,stroke:#ff6b35,stroke-width:3px
+
+    class BlazorUI,MauiApp client
+    class API,Auth,ExMiddleware api
+    class AccountSvc,TransactionSvc,CategorySvc,BudgetSvc,ReportSvc service
+    class AISvc,ImportSvc,AIConsultant,AIParser,AzureFoundry ai
+    class EFCore,DB data
+    class GoogleAuth external

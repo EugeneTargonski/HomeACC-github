@@ -1,0 +1,56 @@
+@page "/login"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Login - HomeACC</PageTitle>
+
+<div class="login-container">
+    <div class="login-card">
+        <h1>HomeACC</h1>
+        <p class="subtitle">Manage your finances with ease</p>
+        
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="error-message">@errorMessage</div>
+        }
+        
+        <button class="google-btn" @onclick="LoginWithGoogle" disabled="@isLoading">
+            @if (isLoading)
+            {
+                <span>Loading...</span>
+            }
+            else
+            {
+                <img src="https://www.google.com/favicon.ico" alt="Google" />
+                <span>Sign in with Google</span>
+            }
+        </button>
+    </div>
+</div>
+
+@code {
+    private bool isLoading = false;
+    private string? errorMessage;
+
+    private async Task LoginWithGoogle()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = null;
+            StateHasChanged();
+            
+            await AuthService.LoginWithGoogleAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Login error: {ex.Message}");
+            errorMessage = $"Login failed: {ex.Message}";
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+}

@@ -1,0 +1,254 @@
+/* ===================================
+   IMPORT PAGE SPECIFIC STYLES ONLY
+   =================================== */
+
+/* Import-specific upload section */
+.upload-section {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2rem;
+    margin-top: 2rem;
+}
+
+.upload-form {
+    background: white;
+    padding: 2rem;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.info-card {
+    background: #f8f9fa;
+    padding: 2rem;
+    border-radius: 12px;
+    border: 2px dashed #667eea;
+}
+
+.info-card h4 {
+    margin: 0 0 1rem 0;
+    color: #667eea;
+}
+
+.info-card ol {
+    margin: 0 0 1rem 0;
+    padding-left: 1.5rem;
+}
+
+.info-card .note {
+    margin: 1rem 0 0 0;
+    padding: 1rem;
+    background: white;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    line-height: 1.6;
+}
+
+.file-input {
+    width: 100%;
+    padding: 0.75rem;
+    border: 2px dashed #ddd;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.file-name {
+    margin-top: 0.5rem;
+    color: #667eea;
+    font-weight: 500;
+}
+
+.chunk-info {
+    margin-top: 1.5rem;
+    padding: 1.5rem;
+    background: #fff9e6;
+    border: 2px solid #ffc107;
+    border-radius: 12px;
+    text-align: center;
+    max-width: 500px;
+}
+
+.chunk-info p {
+    margin: 0.5rem 0;
+    color: #333;
+}
+
+.chunk-info .tip {
+    margin-top: 1rem;
+    font-size: 0.9rem;
+    color: #666;
+    font-style: italic;
+}
+
+.time-info {
+    margin-top: 1.5rem;
+    padding: 1rem;
+    background: #e3f2fd;
+    border-radius: 8px;
+    border: 1px solid #2196f3;
+}
+
+.time-info p {
+    margin: 0.5rem 0;
+    color: #0d47a1;
+    font-size: 0.95rem;
+}
+
+.time-info strong {
+    color: #1565c0;
+}
+
+.file-size-warning {
+    margin-top: 1rem;
+    padding: 1rem;
+    background: #fff3cd;
+    border: 1px solid #ffc107;
+    border-radius: 8px;
+    font-size: 0.9rem;
+}
+
+.file-size-warning strong {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: #856404;
+}
+
+.file-size-warning p {
+    margin: 0.25rem 0;
+    color: #856404;
+}
+
+/* Preview section */
+.preview-section {
+    margin-top: 2rem;
+}
+
+.preview-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+    padding: 1rem;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.preview-header h4 {
+    margin: 0;
+}
+
+.preview-actions {
+    display: flex;
+    gap: 1rem;
+}
+
+.category-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    background: #e7f3ff;
+    border-left: 4px solid #667eea;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.95rem;
+}
+
+.new-badge {
+    background: #28a745;
+    color: white;
+    padding: 0.25rem 0.5rem;
+    border-radius: 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.new-indicator {
+    display: inline-block;
+    margin-left: 0.5rem;
+    font-size: 1rem;
+    animation: sparkle 1.5s ease-in-out infinite;
+}
+
+@keyframes sparkle {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(1.2); }
+}
+
+.transactions-preview {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    overflow: hidden;
+}
+
+.preview-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.preview-table thead {
+    background: #f8f9fa;
+}
+
+.preview-table th {
+    padding: 1rem;
+    text-align: left;
+    font-weight: 600;
+    border-bottom: 2px solid #dee2e6;
+}
+
+.preview-table td {
+    padding: 1rem;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.preview-table tr.deselected {
+    opacity: 0.4;
+}
+
+.type-badge {
+    display: inline-block;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.badge-income {
+    background: #d4edda;
+    color: #155724;
+}
+
+.badge-expense {
+    background: #f8d7da;
+    color: #721c24;
+}
+
+.confidence-bar {
+    position: relative;
+    width: 80px;
+    height: 20px;
+    background: #e9ecef;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.confidence-fill {
+    position: absolute;
+    height: 100%;
+    background: linear-gradient(90deg, #dc3545 0%, #ffc107 50%, #28a745 100%);
+    transition: width 0.3s ease;
+}
+
+.confidence-bar span {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #333;
+    z-index: 1;
+}

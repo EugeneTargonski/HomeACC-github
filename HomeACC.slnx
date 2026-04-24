@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="HomeACC/HomeACC.csproj" />
+  <Project Path="HomeACCBlazor/HomeACCBlazor.csproj" Id="0a62a568-f195-46ce-8535-3bfb8b56209e" />
+</Solution>

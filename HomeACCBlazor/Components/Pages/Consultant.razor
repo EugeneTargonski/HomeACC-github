@@ -1,0 +1,395 @@
+﻿@page "/consultant"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@inject ApiService ApiService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>AI Financial Consultant - HomeACC</PageTitle>
+
+<style>
+    .advice-container {
+        margin-top: 2rem;
+    }
+</style>
+
+@if (!isAuthChecked)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Checking authentication...</p>
+    </div>
+}
+else
+{
+    <AuthorizeView>
+        <Authorized Context="authContext">
+            <div class="consultant-container">
+                <div class="header">
+                    <h3>🤖 AI Financial Consultant</h3>
+                    <p class="subtitle">Get personalized financial insights powered by AI</p>
+                </div>
+
+                <div class="analysis-form-card">
+                    <h4>Analysis Parameters</h4>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Start Date</label>
+                            <input type="date" @bind="startDate" class="form-control" />
+                        </div>
+                        <div class="form-group">
+                            <label>End Date</label>
+                            <input type="date" @bind="endDate" class="form-control" />
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Account (Optional)</label>
+                            <select @bind="selectedAccountId" class="form-control">
+                                <option value="">All Accounts</option>
+                                @if (accounts != null)
+                                {
+                                    @foreach (var account in accounts)
+                                    {
+                                        <option value="@account.Id">@account.Name</option>
+                                    }
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="quick-periods">
+                        <button class="btn-period" @onclick="() => SetPeriod(PeriodType.ThisMonth)">This Month</button>
+                        <button class="btn-period" @onclick="() => SetPeriod(PeriodType.LastMonth)">Last Month</button>
+                        <button class="btn-period" @onclick="() => SetPeriod(PeriodType.Last3Months)">Last 3 Months</button>
+                        <button class="btn-period" @onclick="() => SetPeriod(PeriodType.Last6Months)">Last 6 Months</button>
+                        <button class="btn-period" @onclick="() => SetPeriod(PeriodType.ThisYear)">This Year</button>
+                    </div>
+
+                    <div class="button-group">
+                        <button class="btn-analyze" @onclick="GetAdvice" disabled="@isLoading">
+                            @if (isLoading)
+                            {
+                                <span class="spinner-small"></span>
+                                <span>Analyzing...</span>
+                            }
+                            else
+                            {
+                                <span>🔍 Get Financial Advice</span>
+                            }
+                        </button>
+
+                        <button class="btn-chat" @onclick="OpenChat" disabled="@(advice == null)">
+                            <span>💬 Open Chat</span>
+                        </button>
+                    </div>
+                </div>
+
+                @if (advice != null)
+                {
+                    <div class="advice-container">
+                        <!-- Summary Section -->
+                        <div class="advice-card summary-card">
+                            <h4>📊 Financial Summary</h4>
+                            <p class="summary-text">@((MarkupString)ConvertMarkdownToHtml(advice.Summary))</p>
+                            
+                            <div class="metrics-grid">
+                                <div class="metric">
+                                    <span class="metric-label">Period</span>
+                                    <span class="metric-value">@advice.AnalysisPeriodStart.ToString("MMM dd") - @advice.AnalysisPeriodEnd.ToString("MMM dd, yyyy")</span>
+                                </div>
+                                <div class="metric income">
+                                    <span class="metric-label">Total Income</span>
+                                    <span class="metric-value">+@FormatAmount(advice.TotalIncome, advice.Currency)</span>
+                                </div>
+                                <div class="metric expense">
+                                    <span class="metric-label">Total Expenses</span>
+                                    <span class="metric-value">-@FormatAmount(advice.TotalExpenses, advice.Currency)</span>
+                                </div>
+                                <div class="metric savings @(advice.NetSavings >= 0 ? "positive" : "negative")">
+                                    <span class="metric-label">Net Savings</span>
+                                    <span class="metric-value">@(advice.NetSavings >= 0 ? "+" : "")@FormatAmount(advice.NetSavings, advice.Currency)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        @if (advice.Warnings.Any())
+                        {
+                            <div class="advice-card warnings-card">
+                                <h4>⚠️ Warnings</h4>
+                                <ul>
+                                    @foreach (var warning in advice.Warnings)
+                                    {
+                                        <li>@((MarkupString)ConvertMarkdownToHtml(warning))</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        @if (advice.KeyInsights.Any())
+                        {
+                            <div class="advice-card insights-card">
+                                <h4>💡 Key Insights</h4>
+                                <ul>
+                                    @foreach (var insight in advice.KeyInsights)
+                                    {
+                                        <li>@((MarkupString)ConvertMarkdownToHtml(insight))</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        @if (advice.Recommendations.Any())
+                        {
+                            <div class="advice-card recommendations-card">
+                                <h4>✨ Recommendations</h4>
+                                <ul>
+                                    @foreach (var recommendation in advice.Recommendations)
+                                    {
+                                        <li>@((MarkupString)ConvertMarkdownToHtml(recommendation))</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        @if (advice.SpendingAnalysis.TopCategories.Any())
+                        {
+                            <div class="advice-card spending-card">
+                                <h4>📈 Top Spending Categories</h4>
+                                <div class="categories-list">
+                                    @foreach (var category in advice.SpendingAnalysis.TopCategories.Take(5))
+                                    {
+                                        <div class="category-item">
+                                            <div class="category-header">
+                                                <span class="category-name">@category.CategoryName</span>
+                                                <span class="category-amount">@FormatAmount(category.Amount, advice.Currency)</span>
+                                            </div>
+                                            <div class="category-bar-container">
+                                                <div class="category-bar" style="width: @category.Percentage%"></div>
+                                            </div>
+                                            <span class="category-percentage">@category.Percentage.ToString("N1")%</span>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        @if (advice.SpendingAnalysis.SpendingTrends.Any())
+                        {
+                            <div class="advice-card trends-card">
+                                <h4>📉 Spending Trends</h4>
+                                <ul>
+                                    @foreach (var trend in advice.SpendingAnalysis.SpendingTrends)
+                                    {
+                                        <li>@((MarkupString)ConvertMarkdownToHtml(trend))</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (errorMessage != null)
+                {
+                    <div class="error-message">
+                        <strong>Error:</strong> @errorMessage
+                    </div>
+                }
+            </div>
+
+            <ChatWindow 
+                IsVisible="@showChat"
+                OnClose="@(() => showChat = false)"
+                StartDate="@startDate"
+                EndDate="@endDate"
+                AccountId="@(string.IsNullOrEmpty(selectedAccountId) ? null : int.Parse(selectedAccountId))"
+                InitialAdvice="@advice" />
+        </Authorized>
+        <NotAuthorized>
+            <div class="unauthorized-container">
+                <p>You need to be logged in to access the AI Financial Consultant.</p>
+                <p>Redirecting to login...</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+}
+
+@code {
+    private List<Account>? accounts;
+    private FinancialAdvice? advice;
+    private bool isLoading = false;
+    private bool isAuthChecked = false;
+    private string? errorMessage;
+    private bool showChat = false;
+
+    private DateTime startDate = DateTime.Today.AddMonths(-1);
+    private DateTime endDate = DateTime.Today;
+    private string selectedAccountId = "";
+
+    private enum PeriodType
+    {
+        ThisMonth,
+        LastMonth,
+        Last3Months,
+        Last6Months,
+        ThisYear
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckAuthenticationAndLoadAsync();
+        }
+    }
+
+    private async Task CheckAuthenticationAndLoadAsync()
+    {
+        try
+        {
+            Console.WriteLine("Consultant: Checking authentication...");
+            await Task.Delay(500);
+            
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+            
+            Console.WriteLine($"Consultant: Auth check complete - IsAuthenticated: {isAuthenticated}");
+            
+            isAuthChecked = true;
+            StateHasChanged();
+            
+            if (!isAuthenticated)
+            {
+                Console.WriteLine("Consultant: User not authenticated, redirecting to login");
+                await Task.Delay(1500);
+                Navigation.NavigateTo("/login", false);
+                return;
+            }
+
+            await LoadAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Consultant: Authentication check error: {ex.Message}");
+            isAuthChecked = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        try
+        {
+            accounts = await ApiService.GetAccountsAsync();
+            Console.WriteLine($"Loaded {accounts?.Count ?? 0} accounts");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading accounts: {ex.Message}");
+            errorMessage = $"Failed to load accounts: {ex.Message}";
+        }
+    }
+
+    private void SetPeriod(PeriodType periodType)
+    {
+        var today = DateTime.Today;
+
+        switch (periodType)
+        {
+            case PeriodType.ThisMonth:
+                startDate = new DateTime(today.Year, today.Month, 1);
+                endDate = new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
+                break;
+
+            case PeriodType.LastMonth:
+                var lastMonth = today.AddMonths(-1);
+                startDate = new DateTime(lastMonth.Year, lastMonth.Month, 1);
+                endDate = new DateTime(lastMonth.Year, lastMonth.Month, DateTime.DaysInMonth(lastMonth.Year, lastMonth.Month));
+                break;
+
+            case PeriodType.Last3Months:
+                // Get the last complete month (not including current month)
+                var lastCompleteMonth = today.AddMonths(-1);
+                // Go back 3 months from last complete month
+                var threeMonthsAgo = lastCompleteMonth.AddMonths(-2);
+                startDate = new DateTime(threeMonthsAgo.Year, threeMonthsAgo.Month, 1);
+                endDate = new DateTime(lastCompleteMonth.Year, lastCompleteMonth.Month, DateTime.DaysInMonth(lastCompleteMonth.Year, lastCompleteMonth.Month));
+                break;
+
+            case PeriodType.Last6Months:
+                // Get the last complete month (not including current month)
+                var lastCompleteMonth6 = today.AddMonths(-1);
+                // Go back 6 months from last complete month
+                var sixMonthsAgo = lastCompleteMonth6.AddMonths(-5);
+                startDate = new DateTime(sixMonthsAgo.Year, sixMonthsAgo.Month, 1);
+                endDate = new DateTime(lastCompleteMonth6.Year, lastCompleteMonth6.Month, DateTime.DaysInMonth(lastCompleteMonth6.Year, lastCompleteMonth6.Month));
+                break;
+
+            case PeriodType.ThisYear:
+                startDate = new DateTime(today.Year, 1, 1);
+                endDate = new DateTime(today.Year, 12, 31);
+                break;
+        }
+    }
+
+    private async Task GetAdvice()
+    {
+        if (isLoading) return;
+
+        try
+        {
+            isLoading = true;
+            errorMessage = null;
+            advice = null;
+            StateHasChanged();
+
+            int? accountId = string.IsNullOrEmpty(selectedAccountId) ? null : int.Parse(selectedAccountId);
+
+            Console.WriteLine($"Getting advice from {startDate:yyyy-MM-dd} to {endDate:yyyy-MM-dd}");
+
+            advice = await ApiService.GetFinancialAdviceAsync(startDate, endDate, accountId, null);
+
+            Console.WriteLine($"Received advice with {advice?.KeyInsights.Count ?? 0} insights");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error getting financial advice: {ex.Message}");
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OpenChat()
+    {
+        showChat = true;
+    }
+
+    private string FormatAmount(decimal amount, string currency)
+    {
+        return $"{amount:N2} {currency}";
+    }
+
+    private string ConvertMarkdownToHtml(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text;
+
+        // Convert **bold** to <strong>bold</strong>
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\*\*(.+?)\*\*", "<strong>$1</strong>");
+
+        // Convert *italic* to <em>italic</em>
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\*(.+?)\*", "<em>$1</em>");
+
+        return text;
+    }
+}

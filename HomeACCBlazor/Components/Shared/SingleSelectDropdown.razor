@@ -1,0 +1,68 @@
+@typeparam TValue
+
+<div class="multi-select-dropdown @(isOpen ? "open" : "")" @ref="dropdownElement">
+    <div class="form-control multi-select-trigger" @onclick="ToggleDropdown">
+        <span class="multi-select-value">@GetDisplayText()</span>
+        <span class="multi-select-arrow">▼</span>
+    </div>
+
+    @if (isOpen)
+    {
+        <div class="multi-select-dropdown-menu">
+            <div class="multi-select-options">
+                @if (Items != null)
+                {
+                    @foreach (var item in Items)
+                    {
+                        var itemValue = ValueSelector(item);
+                        var isSelected = EqualityComparer<TValue>.Default.Equals(SelectedValue, itemValue);
+
+                        <div class="multi-select-option @(isSelected ? "selected" : "")" 
+                             @onclick="@(async () => await OnItemSelected(itemValue))">
+                            <span>@TextSelector(item)</span>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public IEnumerable<object>? Items { get; set; }
+    [Parameter] public TValue? SelectedValue { get; set; }
+    [Parameter] public EventCallback<TValue> SelectedValueChanged { get; set; }
+    [Parameter, EditorRequired] public Func<object, TValue> ValueSelector { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<object, string> TextSelector { get; set; } = default!;
+    [Parameter] public string Placeholder { get; set; } = "Select...";
+
+    private bool isOpen = false;
+    private ElementReference dropdownElement;
+
+    private void ToggleDropdown()
+    {
+        isOpen = !isOpen;
+    }
+
+    private async Task OnItemSelected(TValue value)
+    {
+        SelectedValue = value;
+        await SelectedValueChanged.InvokeAsync(SelectedValue);
+        isOpen = false; // Close dropdown after selection
+    }
+
+    private string GetDisplayText()
+    {
+        if (SelectedValue == null || EqualityComparer<TValue>.Default.Equals(SelectedValue, default(TValue)))
+            return Placeholder;
+
+        if (Items != null)
+        {
+            var selectedItem = Items.FirstOrDefault(i => EqualityComparer<TValue>.Default.Equals(ValueSelector(i), SelectedValue));
+            if (selectedItem != null)
+                return TextSelector(selectedItem);
+        }
+
+        return Placeholder;
+    }
+}

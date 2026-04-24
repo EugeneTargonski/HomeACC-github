@@ -1,0 +1,360 @@
+@using HomeACCBlazor.Models
+@using HomeACCBlazor.Services
+@inject ApiService ApiService
+
+<div class="chat-overlay @(IsVisible ? "visible" : "")" @onclick="CloseChat">
+    <div class="chat-window" @onclick:stopPropagation="true">
+        <div class="chat-header">
+            <div class="chat-title">
+                <span class="chat-icon">💬</span>
+                <span>Financial Consultant Chat</span>
+            </div>
+            <button class="close-button" @onclick="CloseChat">✕</button>
+        </div>
+
+        <div class="chat-messages" @ref="messagesContainer">
+            @if (InitialAdvice != null)
+            {
+                <div class="message assistant">
+                    <div class="message-avatar">🤖</div>
+                    <div class="message-content">
+                        <div class="message-bubble">
+                            <strong>Initial Analysis Summary:</strong>
+                            <p>@InitialAdvice.Summary</p>
+
+                            @if (InitialAdvice.KeyInsights.Any())
+                            {
+                                <p><strong>Key Insights:</strong></p>
+                                <ul>
+                                    @foreach (var insight in InitialAdvice.KeyInsights.Take(3))
+                                    {
+                                        <li>@insight</li>
+                                    }
+                                </ul>
+                            }
+
+                            <p class="greeting">Feel free to ask me anything about your finances!</p>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @foreach (var message in Messages)
+            {
+                <div class="message @message.Role">
+                    @if (message.Role == "user")
+                    {
+                        <div class="message-content">
+                            <div class="message-bubble">@message.Content</div>
+                        </div>
+                        <div class="message-avatar">👤</div>
+                    }
+                    else
+                    {
+                        <div class="message-avatar">🤖</div>
+                        <div class="message-content">
+                            <div class="message-bubble">
+                                @if (message.IsStreaming)
+                                {
+                                    <span style="white-space: pre-wrap;">@message.Content</span>
+                                    <span class="typing-cursor">▊</span>
+                                }
+                                else
+                                {
+                                    <!-- Debug: Show raw content -->
+                                    <details style="margin-bottom: 10px; font-size: 11px; color: #999;">
+                                        <summary>Debug: Raw Content (click to expand)</summary>
+                                        <pre style="white-space: pre-wrap; background: #f5f5f5; padding: 10px; font-size: 10px;">@message.Content</pre>
+                                    </details>
+
+                                    <!-- Formatted content -->
+                                    @((MarkupString)FormatMessageContent(message.Content))
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (isThinking)
+            {
+                <div class="message assistant">
+                    <div class="message-avatar">🤖</div>
+                    <div class="message-content">
+                        <div class="message-bubble thinking">
+                            <span class="thinking-dot"></span>
+                            <span class="thinking-dot"></span>
+                            <span class="thinking-dot"></span>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="chat-input-container">
+            <textarea 
+                @bind="currentMessage" 
+                @bind:event="oninput"
+                @onkeydown="HandleKeyDown"
+                class="chat-input" 
+                placeholder="Ask about your finances..."
+                rows="3"
+                disabled="@isSending"></textarea>
+            <button class="send-button" @onclick="SendMessage" disabled="@(isSending || string.IsNullOrWhiteSpace(currentMessage))">
+                @if (isSending)
+                {
+                    <span class="spinner-small"></span>
+                }
+                else
+                {
+                    <span>📤</span>
+                }
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public DateTime StartDate { get; set; }
+    [Parameter] public DateTime EndDate { get; set; }
+    [Parameter] public int? AccountId { get; set; }
+    [Parameter] public FinancialAdvice? InitialAdvice { get; set; }
+
+    private List<ChatMessage> Messages { get; set; } = new();
+    private string currentMessage = "";
+    private bool isSending = false;
+    private bool isThinking = false;
+    private ElementReference messagesContainer;
+
+    private async Task CloseChat()
+    {
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            await SendMessage();
+        }
+    }
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(currentMessage) || isSending) return;
+
+        var userMsg = currentMessage.Trim();
+        currentMessage = "";
+
+        // Add user message
+        Messages.Add(new ChatMessage
+        {
+            Role = "user",
+            Content = userMsg,
+            Timestamp = DateTime.Now
+        });
+
+        isSending = true;
+        isThinking = true;
+        StateHasChanged();
+
+        try
+        {
+            // Create assistant message for streaming
+            var assistantMessage = new ChatMessage
+            {
+                Role = "assistant",
+                Content = "",
+                Timestamp = DateTime.Now,
+                IsStreaming = true
+            };
+
+            Messages.Add(assistantMessage);
+            isThinking = false;
+            StateHasChanged();
+
+            // Stream response
+            await foreach (var chunk in ApiService.StreamChatAsync(
+                StartDate,
+                EndDate,
+                AccountId,
+                Messages.Where(m => !m.IsStreaming).ToList(),
+                userMsg))
+            {
+                assistantMessage.Content += chunk;
+                StateHasChanged();
+                await Task.Delay(10); // Small delay for smooth rendering
+            }
+
+            assistantMessage.IsStreaming = false;
+
+            // Force a final render with formatted content
+            Console.WriteLine($"Streaming complete. Content length: {assistantMessage.Content.Length}");
+            Console.WriteLine($"IsStreaming: {assistantMessage.IsStreaming}");
+            StateHasChanged();
+            await Task.Yield(); // Ensure render cycle completes
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error sending message: {ex.Message}");
+
+            Messages.Add(new ChatMessage
+            {
+                Role = "assistant",
+                Content = $"Sorry, I encountered an error: {ex.Message}",
+                Timestamp = DateTime.Now,
+                IsStreaming = false
+            });
+        }
+        finally
+        {
+            isSending = false;
+            isThinking = false;
+            StateHasChanged();
+        }
+    }
+
+    private string FormatMessageContent(string content)
+    {
+        if (string.IsNullOrEmpty(content)) return "";
+
+        Console.WriteLine($"Formatting content: {content.Substring(0, Math.Min(100, content.Length))}...");
+
+        var formatted = content;
+
+        // Process in order: headers first, then bold, then italic, then lists
+
+        // Horizontal rules (---)
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted,
+            @"(?:^|\n)---+(?:\n|$)",
+            "<hr>",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+
+        // Headers (must be at start of line)
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted, 
+            @"(?<=^|\n)### (.+?)(?=\n|$)", 
+            "<h5>$1</h5>", 
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted, 
+            @"(?<=^|\n)## (.+?)(?=\n|$)", 
+            "<h4>$1</h4>", 
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted, 
+            @"(?<=^|\n)# (.+?)(?=\n|$)", 
+            "<h3>$1</h3>", 
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+
+        // Bold (non-greedy)
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted, 
+            @"\*\*(.+?)\*\*", 
+            "<strong>$1</strong>");
+
+        // Italic (non-greedy, avoid conflicts with bold)
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted, 
+            @"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", 
+            "<em>$1</em>");
+
+        // Bullet lists (- or *) - process BEFORE numbered lists
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted,
+            @"(?:(?<=^|\n)(?:[-*] .+(?:\n|$))+)",
+            match =>
+            {
+                var items = System.Text.RegularExpressions.Regex.Replace(
+                    match.Value, 
+                    @"(?:^|\n)[-*] (.+?)(?=\n|$)", 
+                    "<li>$1</li>",
+                    System.Text.RegularExpressions.RegexOptions.Multiline);
+                return $"\n<ul>{items}</ul>\n";
+            },
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+
+        // Numbered lists (with support for multi-line items)
+        // First, mark nested bullet points to protect them
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted,
+            @"\n\s+[-*]\s+(.+?)(?=\n|$)",
+            match => $"\nNESTEDBULLET{match.Groups[1].Value}",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+
+        // Now process numbered lists - find each item and its content (including nested bullets)
+        var listItemPattern = @"(?:^|\n)(\d+)\.\s+(.+?)(?=\n\d+\.\s+|\n###|\n##|\n#|\n---|\n<|$)";
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted,
+            listItemPattern,
+            match =>
+            {
+                var content = match.Groups[2].Value.Trim();
+
+                // Convert nested bullets back to HTML bullets
+                content = System.Text.RegularExpressions.Regex.Replace(
+                    content,
+                    @"NESTEDBULLET(.+?)(?=NESTEDBULLET|$)",
+                    match2 => $"<br>&nbsp;&nbsp;&nbsp;• {match2.Groups[1].Value.Trim()}",
+                    System.Text.RegularExpressions.RegexOptions.Singleline);
+
+                return $"\nLISTITEM<li>{content}</li>";
+            },
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        // Group consecutive list items into a single <ol>
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted,
+            @"((?:LISTITEM<li>.*?</li>\n?)+)",
+            match =>
+            {
+                var items = match.Value.Replace("LISTITEM", "");
+                return $"\n<ol>{items}</ol>\n";
+            },
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        // Clean up any remaining LISTITEM markers
+        formatted = formatted.Replace("LISTITEM", "");
+
+        // Clean up any remaining NESTEDBULLET markers (fallback)
+        formatted = formatted.Replace("NESTEDBULLET", "• ");
+
+        // Convert double line breaks to paragraph breaks (but not inside lists/headers)
+        formatted = System.Text.RegularExpressions.Regex.Replace(
+            formatted, 
+            @"\n\n+", 
+            "\n<br><br>\n");
+
+        // Convert remaining single newlines to <br>
+        formatted = formatted.Replace("\n", "<br>");
+
+        // Clean up extra <br> tags around block elements
+        formatted = System.Text.RegularExpressions.Regex.Replace(formatted, @"<br>\s*<(h[345]|ul|ol)", "<$1");
+        formatted = System.Text.RegularExpressions.Regex.Replace(formatted, @"</(h[345]|ul|ol)>\s*<br>", "</$1>");
+        formatted = System.Text.RegularExpressions.Regex.Replace(formatted, @"<br>\s*<br>\s*<br>", "<br><br>");
+
+        Console.WriteLine($"Formatted result: {formatted.Substring(0, Math.Min(100, formatted.Length))}...");
+
+        return formatted;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Messages.Any())
+        {
+            await ScrollToBottom();
+        }
+    }
+
+    private async Task ScrollToBottom()
+    {
+        // Note: This requires JavaScript interop which would need to be added
+        // For now, this is a placeholder
+        await Task.CompletedTask;
+    }
+}

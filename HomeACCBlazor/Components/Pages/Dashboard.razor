@@ -1,0 +1,231 @@
+@page "/dashboard"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IAuthService AuthService
+@inject ApiService ApiService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Dashboard - HomeACC</PageTitle>
+
+@if (!isAuthChecked)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Checking authentication...</p>
+    </div>
+}
+else
+{
+    <AuthorizeView>
+        <Authorized Context="authContext">
+            <h3>Dashboard</h3>
+
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Loading dashboard data...</p>
+                </div>
+            }
+            else if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="error-container">
+                    <p class="error">@errorMessage</p>
+                    <button @onclick="RetryLoad" class="retry-btn">Retry</button>
+                </div>
+            }
+            else if (userProfile != null)
+            {
+                <div class="user-info">
+                    @if (!string.IsNullOrEmpty(userProfile.Picture))
+                    {
+                        <img src="@userProfile.Picture" alt="@userProfile.Name" class="profile-pic">
+                    }
+                    else
+                    {
+                        <div class="profile-placeholder">
+                            <span>@GetInitials(userProfile.Name)</span>
+                        </div>
+                    }
+                    <div class="user-details">
+                        <h4>Welcome, @userProfile.Name</h4>
+                        <p>@userProfile.Email</p>
+                    </div>
+                </div>
+
+                <div class="dashboard-grid">
+                    <div class="card">
+                        <h4>Accounts</h4>
+                        <p class="count">@(accounts?.Count ?? 0)</p>
+                        <button @onclick='() => Navigation.NavigateTo("/accounts")'>View All</button>
+                    </div>
+
+                    <div class="card">
+                        <h4>Transactions</h4>
+                        <p class="count">@(transactions?.Count ?? 0)</p>
+                        <button @onclick='() => Navigation.NavigateTo("/transactions")'>View All</button>
+                    </div>
+
+                    <div class="card">
+                        <h4>Categories</h4>
+                        <p class="count">@(categories?.Count ?? 0)</p>
+                        <button @onclick='() => Navigation.NavigateTo("/categories")'>View All</button>
+                    </div>
+
+                    <div class="card">
+                        <h4>Budgets</h4>
+                        <p class="count">@(budgets?.Count ?? 0)</p>
+                        <button @onclick='() => Navigation.NavigateTo("/budgets")'>View All</button>
+                    </div>
+                </div>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <div class="unauthorized-container">
+                <p>You need to be logged in to view the dashboard.</p>
+                <p>Redirecting to login...</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+}
+
+@code {
+    private UserProfile? userProfile;
+    private List<Account>? accounts;
+    private List<Transaction>? transactions;
+    private List<Category>? categories;
+    private List<Budget>? budgets;
+    private bool isLoading = true;
+    private bool isAuthChecked = false;
+    private string? errorMessage;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckAuthenticationAndLoadAsync();
+        }
+    }
+
+    private async Task CheckAuthenticationAndLoadAsync()
+    {
+        try
+        {
+            Console.WriteLine("Dashboard: Checking authentication...");
+            
+            // Wait for the Blazor circuit to establish
+            await Task.Delay(500);
+            
+            // Check authentication state
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+            
+            Console.WriteLine($"Dashboard: Auth check complete - IsAuthenticated: {isAuthenticated}");
+            
+            isAuthChecked = true;
+            StateHasChanged();
+            
+            if (!isAuthenticated)
+            {
+                Console.WriteLine("Dashboard: User not authenticated, redirecting to login");
+                await Task.Delay(1500); // Show message briefly
+                Navigation.NavigateTo("/login", false);
+                return;
+            }
+
+            // User is authenticated, load dashboard
+            await LoadDashboardAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Dashboard: Authentication check error: {ex.Message}");
+            isAuthChecked = true;
+            errorMessage = $"Error checking authentication: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            Console.WriteLine("Dashboard: Loading data...");
+
+            // Load user profile
+            userProfile = await AuthService.GetUserProfileAsync();
+            Console.WriteLine($"Dashboard: User profile loaded: {userProfile?.Name}");
+            
+            if (userProfile == null)
+            {
+                errorMessage = "Could not load user profile.";
+                isLoading = false;
+                StateHasChanged();
+                return;
+            }
+
+            // Load dashboard data
+            await LoadDataAsync();
+            
+            Console.WriteLine($"Dashboard: Data loaded - Accounts: {accounts?.Count}, Transactions: {transactions?.Count}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Dashboard initialization error: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            errorMessage = $"Error loading dashboard: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RetryLoad()
+    {
+        await LoadDashboardAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        try
+        {
+            // Load data in parallel
+            var accountsTask = ApiService.GetAccountsAsync();
+            var transactionsTask = ApiService.GetTransactionsAsync();
+            var categoriesTask = ApiService.GetCategoriesAsync();
+            var budgetsTask = ApiService.GetBudgetsAsync();
+
+            await Task.WhenAll(accountsTask, transactionsTask, categoriesTask, budgetsTask);
+
+            accounts = await accountsTask;
+            transactions = await transactionsTask;
+            categories = await categoriesTask;
+            budgets = await budgetsTask;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading dashboard data: {ex.Message}");
+            throw;
+        }
+    }
+
+    private string GetInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "?";
+
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+            return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+        
+        return parts[0][0].ToString().ToUpper();
+    }
+}

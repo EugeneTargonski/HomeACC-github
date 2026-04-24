@@ -1,0 +1,76 @@
+@page "/authentication/login-callback"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Processing Login...</PageTitle>
+
+<div class="callback-container">
+    <div class="spinner"></div>
+    <p>@statusMessage</p>
+</div>
+
+@code {
+    private string statusMessage = "Processing authentication...";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                await Task.Delay(500); // Give time for JS runtime to initialize
+                
+                var hash = await JS.InvokeAsync<string>("eval", "window.location.hash");
+                Console.WriteLine($"Callback hash: {hash}");
+                
+                if (await ((AuthService)AuthService).HandleCallbackAsync(hash))
+                {
+                    statusMessage = "Login successful! Redirecting...";
+                    StateHasChanged();
+                    await Task.Delay(1000);
+                    Navigation.NavigateTo("/", forceLoad: true);
+                }
+                else
+                {
+                    statusMessage = "Login failed. Redirecting...";
+                    StateHasChanged();
+                    await Task.Delay(1500);
+                    Navigation.NavigateTo("/login", forceLoad: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Callback error: {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                statusMessage = $"Error: {ex.Message}";
+                StateHasChanged();
+                await Task.Delay(2000);
+                Navigation.NavigateTo("/login", forceLoad: true);
+            }
+        }
+    }
+}
+
+<style>
+    .callback-container {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        gap: 1rem;
+    }
+
+    .spinner {
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #667eea;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        animation: spin 1s linear infinite;
+    }
+
+</style>

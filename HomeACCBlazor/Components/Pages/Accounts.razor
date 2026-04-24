@@ -1,0 +1,290 @@
+@page "/accounts"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@inject ApiService ApiService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Accounts - HomeACC</PageTitle>
+
+@if (!isAuthChecked)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Checking authentication...</p>
+    </div>
+}
+else
+{
+    <AuthorizeView>
+        <Authorized Context="authContext">
+            <h3>Accounts</h3>
+
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Loading accounts...</p>
+                </div>
+            }
+            else
+            {
+                <button class="btn-primary" @onclick="ShowCreateForm">+ New Account</button>
+
+                @if (showForm)
+                {
+                    <div class="form-card">
+                        <h4>@(editingAccount?.Id > 0 ? "Edit Account" : "New Account")</h4>
+                        <EditForm Model="editingAccount" OnValidSubmit="SaveAccount">
+                            <div class="form-group">
+                                <label>Name</label>
+                                <InputText @bind-Value="editingAccount.Name" class="form-control" />
+                            </div>
+                            <div class="form-group">
+                                <label>Account Type</label>
+                                <InputSelect @bind-Value="editingAccount.Type" class="form-control">
+                                    <option value="@AccountType.BankAccount">Bank Account</option>
+                                    <option value="@AccountType.Savings">Savings</option>
+                                    <option value="@AccountType.CreditCard">Credit Card</option>
+                                    <option value="@AccountType.Cash">Cash</option>
+                                    <option value="@AccountType.Investment">Investment</option>
+                                    <option value="@AccountType.Loan">Loan</option>
+                                    <option value="@AccountType.Other">Other</option>
+                                </InputSelect>
+                            </div>
+                            <div class="form-group">
+                                <label>Balance</label>
+                                <InputNumber @bind-Value="editingAccount.Balance" class="form-control" />
+                            </div>
+                            <div class="form-group">
+                                <label>Currency</label>
+                                <InputText @bind-Value="editingAccount.Currency" class="form-control" />
+                            </div>
+                            <div class="form-actions">
+                                <button type="submit" class="btn-primary">Save</button>
+                                <button type="button" class="btn-secondary" @onclick="CancelEdit">Cancel</button>
+                            </div>
+                        </EditForm>
+                    </div>
+                }
+
+                <div class="accounts-grid">
+                    @if (accounts != null && accounts.Any())
+                    {
+                        foreach (var account in accounts)
+                        {
+                            <div class="account-card">
+                                <h4>@account.Name</h4>
+                                <p class="account-type">@account.Type</p>
+                                <p class="balance">@FormatCurrency(account.Balance, account.Currency)</p>
+                                <div class="card-actions">
+                                    <button @onclick="() => EditAccount(account)" class="btn-edit">Edit</button>
+                                    <button @onclick="() => DeleteAccount(account.Id)" class="btn-danger">Delete</button>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p class="no-data">No accounts found. Create your first account!</p>
+                    }
+                </div>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <div class="unauthorized-container">
+                <p>You need to be logged in to view accounts.</p>
+                <p>Redirecting to login...</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+}
+
+@* Delete Confirmation Modal *@
+@if (showDeleteConfirmation)
+{
+    <div class="modal-overlay" @onclick="CancelDelete">
+        <div class="modal-content" @onclick:stopPropagation="true">
+            <h4>⚠️ Confirm Deletion</h4>
+            <p>Are you sure you want to delete the account <strong>@accountToDelete?.Name</strong>?</p>
+            <p class="warning-text">This action cannot be undone.</p>
+            <div class="modal-actions">
+                <button class="btn-danger" @onclick="ConfirmDelete">Delete</button>
+                <button class="btn-secondary" @onclick="CancelDelete">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Account>? accounts;
+    private Account editingAccount = new();
+    private bool showForm = false;
+    private bool isLoading = true;
+    private bool isAuthChecked = false;
+    private bool showDeleteConfirmation = false;
+    private Account? accountToDelete = null;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckAuthenticationAndLoadAsync();
+        }
+    }
+
+    private async Task CheckAuthenticationAndLoadAsync()
+    {
+        try
+        {
+            Console.WriteLine("Accounts: Checking authentication...");
+            
+            // Wait for the Blazor circuit to establish
+            await Task.Delay(500);
+            
+            // Check authentication state
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+            
+            Console.WriteLine($"Accounts: Auth check complete - IsAuthenticated: {isAuthenticated}");
+            
+            isAuthChecked = true;
+            StateHasChanged();
+            
+            if (!isAuthenticated)
+            {
+                Console.WriteLine("Accounts: User not authenticated, redirecting to login");
+                await Task.Delay(1500); // Show message briefly
+                Navigation.NavigateTo("/login", false);
+                return;
+            }
+
+            // User is authenticated, load accounts
+            await LoadAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Accounts: Authentication check error: {ex.Message}");
+            isAuthChecked = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            Console.WriteLine("Accounts: Loading accounts data...");
+            accounts = await ApiService.GetAccountsAsync();
+            Console.WriteLine($"Accounts: Loaded {accounts?.Count ?? 0} accounts");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading accounts: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ShowCreateForm()
+    {
+        editingAccount = new Account { Currency = "USD" };
+        showForm = true;
+    }
+
+    private void EditAccount(Account account)
+    {
+        editingAccount = new Account
+        {
+            Id = account.Id,
+            Name = account.Name,
+            Type = account.Type,
+            Balance = account.Balance,
+            Currency = account.Currency
+        };
+        showForm = true;
+    }
+
+    private async Task SaveAccount()
+    {
+        var userProfile = await AuthService.GetUserProfileAsync();
+        if (userProfile != null)
+        {
+            editingAccount.UserId = userProfile.Id;
+        }
+
+        if (editingAccount.Id > 0)
+        {
+            await ApiService.UpdateAccountAsync(editingAccount.Id, editingAccount);
+        }
+        else
+        {
+            await ApiService.CreateAccountAsync(editingAccount);
+        }
+
+        showForm = false;
+        await LoadAccountsAsync();
+    }
+
+    private void CancelEdit()
+    {
+        showForm = false;
+        editingAccount = new();
+    }
+
+    private void DeleteAccount(int id)
+    {
+        accountToDelete = accounts?.FirstOrDefault(a => a.Id == id);
+        if (accountToDelete != null)
+        {
+            showDeleteConfirmation = true;
+        }
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (accountToDelete != null && await ApiService.DeleteAccountAsync(accountToDelete.Id))
+        {
+            showDeleteConfirmation = false;
+            accountToDelete = null;
+            await LoadAccountsAsync();
+        }
+    }
+
+    private void CancelDelete()
+    {
+        showDeleteConfirmation = false;
+        accountToDelete = null;
+    }
+
+    private string FormatCurrency(decimal amount, string currencyCode)
+    {
+        try
+        {
+            var culture = System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures)
+                .FirstOrDefault(c => new System.Globalization.RegionInfo(c.Name).ISOCurrencySymbol == currencyCode);
+
+            if (culture != null)
+            {
+                return amount.ToString("C", culture);
+            }
+        }
+        catch
+        {
+            // Fallback if culture not found
+        }
+
+        // Fallback: show amount with currency code
+        return $"{amount:N2} {currencyCode}";
+    }
+}

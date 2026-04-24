@@ -1,0 +1,293 @@
+@page "/budgets"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@inject ApiService ApiService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Budgets - HomeACC</PageTitle>
+
+@if (!isAuthChecked)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Checking authentication...</p>
+    </div>
+}
+else
+{
+    <AuthorizeView>
+        <Authorized Context="authContext">
+            <h3>Budgets</h3>
+
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Loading budgets...</p>
+                </div>
+            }
+            else
+            {
+                <button class="btn-primary" @onclick="ShowCreateForm">+ New Budget</button>
+
+                @if (showForm)
+                {
+                    <div class="form-card">
+                        <h4>@(editingBudget?.Id > 0 ? "Edit Budget" : "New Budget")</h4>
+                        <EditForm Model="editingBudget" OnValidSubmit="SaveBudget">
+                            <div class="form-group">
+                                <label>Category</label>
+                                <InputSelect @bind-Value="editingBudget.CategoryId" class="form-control">
+                                    <option value="0">-- Select Category --</option>
+                                    @if (categories != null)
+                                    {
+                                        @foreach (var category in categories)
+                                        {
+                                            <option value="@category.Id">@category.Icon @category.Name</option>
+                                        }
+                                    }
+                                </InputSelect>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Amount</label>
+                                    <InputNumber @bind-Value="editingBudget.Amount" class="form-control"
+                                        step="0.01" />
+                                </div>
+                                <div class="form-group">
+                                    <label>Period</label>
+                                    <InputSelect @bind-Value="editingBudget.Period" class="form-control">
+                                        <option value="">-- Select Period --</option>
+                                        <option value="Monthly">Monthly</option>
+                                        <option value="Quarterly">Quarterly</option>
+                                        <option value="Yearly">Yearly</option>
+                                    </InputSelect>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Start Date</label>
+                                    <InputDate @bind-Value="editingBudget.StartDate" class="form-control" />
+                                </div>
+                                <div class="form-group">
+                                    <label>End Date</label>
+                                    <InputDate @bind-Value="editingBudget.EndDate" class="form-control" />
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="submit" class="btn-primary">Save</button>
+                                <button type="button" class="btn-secondary" @onclick="CancelEdit">Cancel</button>
+                            </div>
+                        </EditForm>
+                    </div>
+                }
+
+                <div class="budgets-grid">
+                    @if (budgets != null && budgets.Any())
+                    {
+                        @foreach (var budget in budgets)
+                        {
+                            var percentUsed = budget.PercentUsed;
+                            var statusClass = percentUsed >= 100 ? "status-exceeded" : 
+                                            percentUsed >= 80 ? "status-warning" : "status-good";
+
+                            <div class="budget-card @statusClass">
+                                <div class="budget-header">
+                                    <h4>@budget.CategoryName</h4>
+                                    <span class="budget-period">@budget.Period</span>
+                                </div>
+                                
+                                <div class="budget-amounts">
+                                    <div class="amount-item">
+                                        <span class="amount-label">Budget</span>
+                                        <span class="amount-value">@budget.Amount.ToString("C")</span>
+                                    </div>
+                                    <div class="amount-item">
+                                        <span class="amount-label">Spent</span>
+                                        <span class="amount-value spent">@budget.Spent.ToString("C")</span>
+                                    </div>
+                                    <div class="amount-item">
+                                        <span class="amount-label">Remaining</span>
+                                        <span class="amount-value remaining">@budget.Remaining.ToString("C")</span>
+                                    </div>
+                                </div>
+
+                                <div class="progress-bar">
+                                    <div class="progress-fill" style="width: @Math.Min(percentUsed, 100)%"></div>
+                                </div>
+                                <div class="progress-text">
+                                    @percentUsed.ToString("F1")% used
+                                </div>
+
+                                <div class="budget-dates">
+                                    <span>@budget.StartDate.ToString("MMM dd") - @budget.EndDate.ToString("MMM dd, yyyy")</span>
+                                </div>
+
+                                <div class="card-actions">
+                                    <button @onclick="() => EditBudget(budget)" class="btn-edit">Edit</button>
+                                    <button @onclick="() => DeleteBudget(budget.Id)" class="btn-danger">Delete</button>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p class="no-data">No budgets found. Create your first budget!</p>
+                    }
+                </div>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <div class="unauthorized-container">
+                <p>You need to be logged in to view budgets.</p>
+                <p>Redirecting to login...</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+}
+
+@code {
+    private List<Budget>? budgets;
+    private List<Category>? categories;
+    private Budget editingBudget = new();
+    private bool showForm = false;
+    private bool isLoading = true;
+    private bool isAuthChecked = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckAuthenticationAndLoadAsync();
+        }
+    }
+
+    private async Task CheckAuthenticationAndLoadAsync()
+    {
+        try
+        {
+            Console.WriteLine("Budgets: Checking authentication...");
+            await Task.Delay(500);
+            
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+            
+            Console.WriteLine($"Budgets: Auth check complete - IsAuthenticated: {isAuthenticated}");
+            
+            isAuthChecked = true;
+            StateHasChanged();
+            
+            if (!isAuthenticated)
+            {
+                Console.WriteLine("Budgets: User not authenticated, redirecting to login");
+                await Task.Delay(1500);
+                Navigation.NavigateTo("/login", false);
+                return;
+            }
+
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Budgets: Authentication check error: {ex.Message}");
+            isAuthChecked = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            Console.WriteLine("Budgets: Loading data...");
+            
+            var budgetsTask = ApiService.GetBudgetsAsync();
+            var categoriesTask = ApiService.GetCategoriesAsync();
+
+            await Task.WhenAll(budgetsTask, categoriesTask);
+
+            budgets = await budgetsTask;
+            categories = await categoriesTask;
+
+            Console.WriteLine($"Budgets: Loaded {budgets?.Count ?? 0} budgets");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading budgets: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ShowCreateForm()
+    {
+        editingBudget = new Budget 
+        { 
+            StartDate = DateTime.Today,
+            EndDate = DateTime.Today.AddMonths(1),
+            Period = "Monthly"
+        };
+        showForm = true;
+    }
+
+    private void EditBudget(Budget budget)
+    {
+        editingBudget = new Budget
+        {
+            Id = budget.Id,
+            CategoryId = budget.CategoryId,
+            Amount = budget.Amount,
+            Period = budget.Period,
+            StartDate = budget.StartDate,
+            EndDate = budget.EndDate,
+            UserId = budget.UserId
+        };
+        showForm = true;
+    }
+
+    private async Task SaveBudget()
+    {
+        var userProfile = await AuthService.GetUserProfileAsync();
+        if (userProfile != null)
+        {
+            editingBudget.UserId = userProfile.Id;
+        }
+
+        if (editingBudget.Id > 0)
+        {
+            // Update will be implemented when API supports it
+            Console.WriteLine("Update budget not yet implemented in API");
+        }
+        else
+        {
+            await ApiService.CreateBudgetAsync(editingBudget);
+        }
+
+        showForm = false;
+        await LoadDataAsync();
+    }
+
+    private void CancelEdit()
+    {
+        showForm = false;
+        editingBudget = new();
+    }
+
+    private async Task DeleteBudget(int id)
+    {
+        // Delete will be implemented when API supports it
+        Console.WriteLine($"Delete budget {id} not yet implemented in API");
+        await Task.CompletedTask;
+    }
+}

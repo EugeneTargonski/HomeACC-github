@@ -1,0 +1,77 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+
+<PageTitle>Home - HomeACC</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <div class="home-container">
+            <div class="hero-section">
+                <h1>Welcome to HomeACC</h1>
+                <p class="subtitle">Your Personal Accounting and Budget Management System</p>
+                <div class="cta-buttons">
+                    <a href="/dashboard" class="btn-primary">Go to Dashboard</a>
+                    <a href="/accounts" class="btn-secondary">Manage Accounts</a>
+                </div>
+            </div>
+
+            <div class="features-grid">
+                <div class="feature-card">
+                    <span class="feature-icon">💳</span>
+                    <h3>Track Accounts</h3>
+                    <p>Manage multiple accounts including checking, savings, credit cards, and cash.</p>
+                </div>
+
+                <div class="feature-card">
+                    <span class="feature-icon">💸</span>
+                    <h3>Record Transactions</h3>
+                    <p>Keep track of all your income and expenses with detailed categorization.</p>
+                </div>
+
+                <div class="feature-card">
+                    <span class="feature-icon">📈</span>
+                    <h3>Set Budgets</h3>
+                    <p>Create budgets and monitor your spending to stay on track with your financial goals.</p>
+                </div>
+
+                <div class="feature-card">
+                    <span class="feature-icon">🏷️</span>
+                    <h3>Organize Categories</h3>
+                    <p>Categorize your transactions for better insights into your spending habits.</p>
+                </div>
+            </div>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <div class="welcome-container">
+            <div class="welcome-hero">
+                <h1>Welcome to HomeACC</h1>
+                <p class="welcome-subtitle">Take Control of Your Personal Finances</p>
+                <p class="welcome-description">
+                    HomeACC is a comprehensive personal accounting solution that helps you 
+                    track expenses, manage budgets, and achieve your financial goals.
+                </p>
+                <a href="/login" class="btn-login">Sign In with Google</a>
+            </div>
+
+            <div class="welcome-features">
+                <div class="welcome-feature">
+                    <span class="feature-icon">🔒</span>
+                    <h3>Secure</h3>
+                    <p>Your data is protected with industry-standard security</p>
+                </div>
+                <div class="welcome-feature">
+                    <span class="feature-icon">📊</span>
+                    <h3>Insightful</h3>
+                    <p>Get detailed insights into your spending patterns</p>
+                </div>
+                <div class="welcome-feature">
+                    <span class="feature-icon">🎯</span>
+                    <h3>Goal-Oriented</h3>
+                    <p>Set and track your financial goals with ease</p>
+                </div>
+            </div>
+        </div>
+    </NotAuthorized>
+</AuthorizeView>

@@ -1,0 +1,668 @@
+﻿@page "/transactions"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@using HomeACCBlazor.Components.Shared
+@using Microsoft.AspNetCore.Components.Authorization
+@inject ApiService ApiService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+@inject TransactionFilterState FilterState
+
+<PageTitle>Transactions - HomeACC</PageTitle>
+
+<style>
+    .filters-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        cursor: pointer;
+        user-select: none;
+        padding: 0.5rem 0;
+    }
+
+    .filters-header h4 {
+        margin: 0;
+    }
+
+    .toggle-button {
+        background: none;
+        border: none;
+        font-size: 1.2rem;
+        cursor: pointer;
+        padding: 0.25rem 0.5rem;
+        color: #667eea;
+        transition: transform 0.2s;
+    }
+
+    .toggle-button:hover {
+        transform: scale(1.1);
+    }
+
+    .quick-periods {
+        display: flex;
+        gap: 0.5rem;
+        margin: 1rem 0;
+        flex-wrap: wrap;
+    }
+
+    .btn-period {
+        padding: 0.5rem 1rem;
+        background: #f0f0f0;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.9rem;
+        transition: all 0.2s;
+    }
+
+    .btn-period:hover {
+        background: #667eea;
+        color: white;
+        border-color: #667eea;
+    }
+
+    .filters-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 1rem;
+        margin-top: 1rem;
+    }
+</style>
+
+@if (!isAuthChecked)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Checking authentication...</p>
+    </div>
+}
+else
+{
+    <AuthorizeView>
+        <Authorized Context="authContext">
+            <h3>Transactions</h3>
+
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Loading transactions...</p>
+                </div>
+            }
+            else
+            {
+                <button class="btn-primary" @onclick="ShowCreateForm">+ New Transaction</button>
+
+                @* Filters Section *@
+                <div class="filters-card">
+                    <div class="filters-header" @onclick="ToggleFilters">
+                        <h4>🔍 Filters</h4>
+                        <button class="toggle-button" type="button">
+                            @(showFilters ? "▼" : "▶")
+                        </button>
+                    </div>
+
+                    @if (showFilters)
+                    {
+                        <!-- Quick Period Buttons -->
+                        <div class="quick-periods">
+                            <button class="btn-period" @onclick="() => SetPeriod(PeriodType.ThisMonth)">This Month</button>
+                            <button class="btn-period" @onclick="() => SetPeriod(PeriodType.LastMonth)">Last Month</button>
+                            <button class="btn-period" @onclick="() => SetPeriod(PeriodType.Last3Months)">Last 3 Months</button>
+                            <button class="btn-period" @onclick="() => SetPeriod(PeriodType.Last6Months)">Last 6 Months</button>
+                            <button class="btn-period" @onclick="() => SetPeriod(PeriodType.ThisYear)">This Year</button>
+                        </div>
+
+                        <div class="filters-grid">
+                            <div class="form-group">
+                                <label>Date From</label>
+                                <input type="date" @bind="filterStartDate" class="form-control" />
+                            </div>
+                            <div class="form-group">
+                                <label>Date To</label>
+                                <input type="date" @bind="filterEndDate" class="form-control" />
+                            </div>
+                            <div class="form-group">
+                                <label>Amount From</label>
+                                <input type="number" step="0.01" @bind="filterAmountFrom" class="form-control" placeholder="Min amount" />
+                            </div>
+                            <div class="form-group">
+                                <label>Amount To</label>
+                                <input type="number" step="0.01" @bind="filterAmountTo" class="form-control" placeholder="Max amount" />
+                            </div>
+                            <div class="form-group">
+                                <label>Description</label>
+                                <input type="text" @bind="filterDescription" class="form-control" placeholder="Search description..." />
+                            </div>
+                            <div class="form-group">
+                                <label>Notes</label>
+                                <input type="text" @bind="filterNotes" class="form-control" placeholder="Search notes..." />
+                            </div>
+                            <div class="form-group">
+                                <label>Accounts</label>
+                                <MultiSelectDropdown TValue="int"
+                                    Items="@(accounts?.Cast<object>())"
+                                    SelectedValues="@selectedAccountIds"
+                                    SelectedValuesChanged="@OnAccountsChanged"
+                                    ValueSelector="@GetAccountId"
+                                    TextSelector="@GetAccountName"
+                                    Placeholder="Select accounts..." />
+                            </div>
+                            <div class="form-group">
+                                <label>Categories</label>
+                                <MultiSelectDropdown TValue="int"
+                                    Items="@(categories?.Cast<object>())"
+                                    SelectedValues="@selectedCategoryIds"
+                                    SelectedValuesChanged="@OnCategoriesChanged"
+                                    ValueSelector="@GetCategoryId"
+                                    TextSelector="@GetCategoryDisplay"
+                                    Placeholder="Select categories..." />
+                            </div>
+                            <div class="form-group">
+                                <label>Type</label>
+                                <SingleSelectDropdown TValue="string"
+                                    Items="@typeOptions"
+                                    SelectedValue="@filterType"
+                                    SelectedValueChanged="@OnTypeChanged"
+                                    ValueSelector="@(item => ((TypeOption)item).Value)"
+                                    TextSelector="@(item => ((TypeOption)item).Text)"
+                                    Placeholder="All Types" />
+                            </div>
+                            <div class="form-group filter-actions">
+                                <button class="btn-primary" @onclick="ApplyFilters">Apply Filters</button>
+                                <button class="btn-secondary" @onclick="ClearFilters">Clear</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @* Transaction Summary *@
+                @if (transactions != null && transactions.Any())
+                {
+                    <div class="summary-card">
+                        <div class="summary-item">
+                            <span class="summary-label">📊 Total Transactions:</span>
+                            <span class="summary-value">@transactions.Count</span>
+                        </div>
+                        <div class="summary-item income">
+                            <span class="summary-label">💰 Income:</span>
+                            <span class="summary-value">@CalculateTotalIncome().ToString("N2") @GetCurrency()</span>
+                        </div>
+                        <div class="summary-item expense">
+                            <span class="summary-label">💸 Expenses:</span>
+                            <span class="summary-value">@CalculateTotalExpenses().ToString("N2") @GetCurrency()</span>
+                        </div>
+                        <div class="summary-item net">
+                            <span class="summary-label">📈 Net:</span>
+                            <span class="summary-value">@CalculateNet().ToString("N2") @GetCurrency()</span>
+                        </div>
+                    </div>
+                }
+
+                @if (showForm)
+                {
+                    <div class="form-card">
+                        <h4>@(editingTransaction?.Id > 0 ? "Edit Transaction" : "New Transaction")</h4>
+                        <EditForm Model="editingTransaction" OnValidSubmit="SaveTransaction">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Account</label>
+                                    <InputSelect @bind-Value="editingTransaction.AccountId" class="form-control">
+                                        <option value="0">-- Select Account --</option>
+                                        @if (accounts != null)
+                                        {
+                                            @foreach (var account in accounts)
+                                            {
+                                                <option value="@account.Id">@account.Name</option>
+                                            }
+                                        }
+                                    </InputSelect>
+                                </div>
+                                <div class="form-group">
+                                    <label>Category</label>
+                                    <InputSelect @bind-Value="editingTransaction.CategoryId" class="form-control">
+                                        <option value="0">-- Select Category --</option>
+                                        @if (categories != null)
+                                        {
+                                            @foreach (var category in categories)
+                                            {
+                                                <option value="@category.Id">@category.Icon @category.Name</option>
+                                            }
+                                        }
+                                    </InputSelect>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Type</label>
+                                    <InputSelect @bind-Value="editingTransaction.TransactionType" class="form-control">
+                                        <option value="">-- Select Type --</option>
+                                        <option value="Income">Income</option>
+                                        <option value="Expense">Expense</option>
+                                    </InputSelect>
+                                </div>
+                                <div class="form-group">
+                                    <label>Amount</label>
+                                    <InputNumber @bind-Value="editingTransaction.Amount" class="form-control" step="0.01" />
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>Date</label>
+                                <InputDate @bind-Value="editingTransaction.Date" class="form-control" />
+                            </div>
+                            <div class="form-group">
+                                <label>Description</label>
+                                <InputText @bind-Value="editingTransaction.Description" class="form-control" placeholder="Brief description" />
+                            </div>
+                            <div class="form-group">
+                                <label>Notes (Optional)</label>
+                                <InputTextArea @bind-Value="editingTransaction.Notes" class="form-control" rows="3" placeholder="Additional notes..." />
+                            </div>
+                            <div class="form-actions">
+                                <button type="submit" class="btn-primary">Save</button>
+                                <button type="button" class="btn-secondary" @onclick="CancelEdit">Cancel</button>
+                            </div>
+                        </EditForm>
+                    </div>
+                }
+
+                <div class="transactions-list">
+                    @if (transactions != null && transactions.Any())
+                    {
+                        @foreach (var transaction in transactions.OrderByDescending(t => t.Date))
+                        {
+                            <div class="transaction-card @(transaction.TransactionType == "Income" ? "transaction-income" : "transaction-expense")">
+                                <div class="transaction-content">
+                                    <div class="transaction-info">
+                                        <div class="transaction-header">
+                                            <span class="transaction-type-badge">@transaction.TransactionType</span>
+                                            <span class="transaction-date">@transaction.Date.ToString("MMM dd, yyyy")</span>
+                                        </div>
+                                        <h4>@transaction.Description</h4>
+                                        <div class="transaction-details">
+                                            <span>💳 @transaction.AccountName</span>
+                                            <span>📁 @transaction.CategoryName</span>
+                                        </div>
+                                        @if (!string.IsNullOrEmpty(transaction.Notes))
+                                        {
+                                            <p class="transaction-notes">@transaction.Notes</p>
+                                        }
+                                    </div>
+                                    <div class="transaction-right">
+                                        <div class="transaction-amount @(transaction.TransactionType == "Income" ? "amount-positive" : "amount-negative")">
+                                            @(transaction.TransactionType == "Income" ? "+" : "-")@transaction.Amount.ToString("N2") @transaction.Currency
+                                        </div>
+                                        <div class="card-actions">
+                                            <button @onclick="() => EditTransaction(transaction)" class="btn-edit" title="Edit">✏️</button>
+                                            <button @onclick="() => DeleteTransaction(transaction.Id)" class="btn-danger" title="Delete">🗑️</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p class="no-data">No transactions found. Create your first transaction!</p>
+                    }
+                </div>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <div class="unauthorized-container">
+                <p>You need to be logged in to view transactions.</p>
+                <p>Redirecting to login...</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+}
+
+@code {
+    private List<Transaction>? transactions;
+    private List<Account>? accounts;
+    private List<Category>? categories;
+    private Transaction editingTransaction = new();
+    private bool showForm = false;
+    private bool isLoading = true;
+    private bool isAuthChecked = false;
+    private bool showFilters = true;
+
+    // Filter variables
+    private DateTime? filterStartDate;
+    private DateTime? filterEndDate;
+    private int[] selectedAccountIds = Array.Empty<int>();
+    private int[] selectedCategoryIds = Array.Empty<int>();
+    private string filterType = "";
+    private decimal? filterAmountFrom;
+    private decimal? filterAmountTo;
+    private string filterDescription = "";
+    private string filterNotes = "";
+
+    // Period type enum
+    private enum PeriodType
+    {
+        ThisMonth,
+        LastMonth,
+        Last3Months,
+        Last6Months,
+        ThisYear
+    }
+
+    // Type options for dropdown
+    private class TypeOption
+    {
+        public string Value { get; set; } = "";
+        public string Text { get; set; } = "";
+    }
+
+    private List<object> typeOptions = new List<object>
+    {
+        new TypeOption { Value = "", Text = "All Types" },
+        new TypeOption { Value = "Income", Text = "Income" },
+        new TypeOption { Value = "Expense", Text = "Expense" }
+    };
+
+    // Selector functions for multi-select dropdowns
+    private int GetAccountId(object item) => ((Account)item).Id;
+    private string GetAccountName(object item) => ((Account)item).Name;
+    private int GetCategoryId(object item) => ((Category)item).Id;
+    private string GetCategoryDisplay(object item)
+    {
+        var category = (Category)item;
+        return $"{category.Icon} {category.Name}";
+    }
+
+    // Event handler for type dropdown
+    private async Task OnTypeChanged(string newType)
+    {
+        filterType = newType;
+        await Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckAuthenticationAndLoadAsync();
+        }
+    }
+
+    private async Task CheckAuthenticationAndLoadAsync()
+    {
+        try
+        {
+            Console.WriteLine("Transactions: Checking authentication...");
+            await Task.Delay(500);
+            
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+            
+            Console.WriteLine($"Transactions: Auth check complete - IsAuthenticated: {isAuthenticated}");
+            
+            isAuthChecked = true;
+            StateHasChanged();
+            
+            if (!isAuthenticated)
+            {
+                Console.WriteLine("Transactions: User not authenticated, redirecting to login");
+                await Task.Delay(1500);
+                Navigation.NavigateTo("/login", false);
+                return;
+            }
+
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Transactions: Authentication check error: {ex.Message}");
+            isAuthChecked = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            Console.WriteLine("Transactions: Loading data...");
+
+            // Initialize filters with default 1 month on first visit
+            FilterState.InitializeIfNeeded();
+
+            // Apply persisted filter state
+            filterStartDate = FilterState.FilterStartDate;
+            filterEndDate = FilterState.FilterEndDate;
+            selectedAccountIds = FilterState.SelectedAccountIds;
+            selectedCategoryIds = FilterState.SelectedCategoryIds;
+            filterType = FilterState.FilterType;
+
+            // Load all data first
+            var accountsTask = ApiService.GetAccountsAsync();
+            var categoriesTask = ApiService.GetCategoriesAsync();
+            var transactionsTask = ApiService.GetTransactionsAsync();
+
+            await Task.WhenAll(transactionsTask, accountsTask, categoriesTask);
+
+            accounts = await accountsTask;
+            categories = await categoriesTask;
+            transactions = await transactionsTask;
+
+            // Apply filters on client side
+            if (transactions != null)
+            {
+                var filtered = transactions.AsEnumerable();
+
+                // Date filters
+                if (filterStartDate.HasValue)
+                    filtered = filtered.Where(t => t.Date >= filterStartDate.Value);
+                if (filterEndDate.HasValue)
+                    filtered = filtered.Where(t => t.Date <= filterEndDate.Value);
+
+                // Amount range filters
+                if (filterAmountFrom.HasValue)
+                    filtered = filtered.Where(t => t.Amount >= filterAmountFrom.Value);
+                if (filterAmountTo.HasValue)
+                    filtered = filtered.Where(t => t.Amount <= filterAmountTo.Value);
+
+                // Description filter (case-insensitive "like" search)
+                if (!string.IsNullOrWhiteSpace(filterDescription))
+                    filtered = filtered.Where(t => t.Description != null && 
+                        t.Description.Contains(filterDescription, StringComparison.OrdinalIgnoreCase));
+
+                // Notes filter (case-insensitive "like" search)
+                if (!string.IsNullOrWhiteSpace(filterNotes))
+                    filtered = filtered.Where(t => t.Notes != null && 
+                        t.Notes.Contains(filterNotes, StringComparison.OrdinalIgnoreCase));
+
+                // Account filter (multiple)
+                if (selectedAccountIds.Any())
+                    filtered = filtered.Where(t => selectedAccountIds.Contains(t.AccountId));
+
+                // Category filter (multiple)
+                if (selectedCategoryIds.Any())
+                    filtered = filtered.Where(t => selectedCategoryIds.Contains(t.CategoryId));
+
+                // Type filter
+                if (!string.IsNullOrEmpty(filterType))
+                    filtered = filtered.Where(t => t.TransactionType == filterType);
+
+                transactions = filtered.ToList();
+            }
+
+            Console.WriteLine($"Transactions: Loaded {transactions?.Count ?? 0} transactions");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading transactions: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ApplyFilters()
+    {
+        // Save filter state for persistence
+        FilterState.UpdateFilters(filterStartDate, filterEndDate, selectedAccountIds, selectedCategoryIds, filterType);
+        await LoadDataAsync();
+    }
+
+    private Task OnAccountsChanged(int[] values)
+    {
+        selectedAccountIds = values;
+        return Task.CompletedTask;
+    }
+
+    private Task OnCategoriesChanged(int[] values)
+    {
+        selectedCategoryIds = values;
+        return Task.CompletedTask;
+    }
+
+    private async Task ClearFilters()
+    {
+        // Reset to default 1 month filter
+        FilterState.ClearFilters();
+        filterStartDate = FilterState.FilterStartDate;
+        filterEndDate = FilterState.FilterEndDate;
+        selectedAccountIds = Array.Empty<int>();
+        selectedCategoryIds = Array.Empty<int>();
+        filterType = "";
+        filterAmountFrom = null;
+        filterAmountTo = null;
+        filterDescription = "";
+        filterNotes = "";
+        await LoadDataAsync();
+    }
+
+    private void ToggleFilters()
+    {
+        showFilters = !showFilters;
+    }
+
+    private void SetPeriod(PeriodType periodType)
+    {
+        var today = DateTime.Today;
+
+        switch (periodType)
+        {
+            case PeriodType.ThisMonth:
+                filterStartDate = new DateTime(today.Year, today.Month, 1);
+                filterEndDate = new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
+                break;
+
+            case PeriodType.LastMonth:
+                var lastMonth = today.AddMonths(-1);
+                filterStartDate = new DateTime(lastMonth.Year, lastMonth.Month, 1);
+                filterEndDate = new DateTime(lastMonth.Year, lastMonth.Month, DateTime.DaysInMonth(lastMonth.Year, lastMonth.Month));
+                break;
+
+            case PeriodType.Last3Months:
+                // Get the last complete month (not including current month)
+                var lastCompleteMonth = today.AddMonths(-1);
+                // Go back 3 months from last complete month
+                var threeMonthsAgo = lastCompleteMonth.AddMonths(-2);
+                filterStartDate = new DateTime(threeMonthsAgo.Year, threeMonthsAgo.Month, 1);
+                filterEndDate = new DateTime(lastCompleteMonth.Year, lastCompleteMonth.Month, DateTime.DaysInMonth(lastCompleteMonth.Year, lastCompleteMonth.Month));
+                break;
+
+            case PeriodType.Last6Months:
+                // Get the last complete month (not including current month)
+                var lastCompleteMonth6 = today.AddMonths(-1);
+                // Go back 6 months from last complete month
+                var sixMonthsAgo = lastCompleteMonth6.AddMonths(-5);
+                filterStartDate = new DateTime(sixMonthsAgo.Year, sixMonthsAgo.Month, 1);
+                filterEndDate = new DateTime(lastCompleteMonth6.Year, lastCompleteMonth6.Month, DateTime.DaysInMonth(lastCompleteMonth6.Year, lastCompleteMonth6.Month));
+                break;
+
+            case PeriodType.ThisYear:
+                filterStartDate = new DateTime(today.Year, 1, 1);
+                filterEndDate = new DateTime(today.Year, 12, 31);
+                break;
+        }
+    }
+
+    private void ShowCreateForm()
+    {
+        editingTransaction = new Transaction { Date = DateTime.Today };
+        showForm = true;
+    }
+
+    private void EditTransaction(Transaction transaction)
+    {
+        editingTransaction = new Transaction
+        {
+            Id = transaction.Id,
+            AccountId = transaction.AccountId,
+            CategoryId = transaction.CategoryId,
+            TransactionType = transaction.TransactionType,
+            Amount = transaction.Amount,
+            Date = transaction.Date,
+            Description = transaction.Description,
+            Notes = transaction.Notes
+        };
+        showForm = true;
+    }
+
+    private async Task SaveTransaction()
+    {
+        if (editingTransaction.Id > 0)
+        {
+            await ApiService.UpdateTransactionAsync(editingTransaction.Id, editingTransaction);
+        }
+        else
+        {
+            await ApiService.CreateTransactionAsync(editingTransaction);
+        }
+
+        showForm = false;
+        await LoadDataAsync();
+    }
+
+    private void CancelEdit()
+    {
+        showForm = false;
+        editingTransaction = new();
+    }
+
+    private async Task DeleteTransaction(int id)
+    {
+        if (await ApiService.DeleteTransactionAsync(id))
+        {
+            await LoadDataAsync();
+        }
+    }
+
+    // Summary calculations
+    private decimal CalculateTotalIncome()
+    {
+        return transactions?
+            .Where(t => t.TransactionType == "Income")
+            .Sum(t => t.Amount) ?? 0;
+    }
+
+    private decimal CalculateTotalExpenses()
+    {
+        return transactions?
+            .Where(t => t.TransactionType == "Expense")
+            .Sum(t => t.Amount) ?? 0;
+    }
+
+    private decimal CalculateNet()
+    {
+        return CalculateTotalIncome() - CalculateTotalExpenses();
+    }
+
+    private string GetCurrency()
+    {
+        return transactions?.FirstOrDefault()?.Currency ?? "USD";
+    }
+}

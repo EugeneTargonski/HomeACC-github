@@ -1,0 +1,641 @@
+﻿@page "/import"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@inject ApiService ApiService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+
+<PageTitle>Import Transactions - HomeACC</PageTitle>
+
+@if (!isAuthChecked)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Checking authentication...</p>
+    </div>
+}
+else
+{
+    <AuthorizeView>
+        <Authorized Context="authContext">
+            <h3>Import Transactions</h3>
+
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>@loadingMessage</p>
+
+                    @if (selectedFile != null && selectedFile.Size > 80000)
+                    {
+                        <div class="chunk-info">
+                            <p>⏳ Large file detected (@((selectedFile.Size / 1024.0).ToString("N0")) KB)</p>
+                            <p>This may take several minutes to process...</p>
+                            <p class="tip">💡 The file is being processed in small chunks on the server</p>
+
+                            @if (isPolling)
+                            {
+                                <div class="time-info">
+                                    <p><strong>⏱️ Elapsed:</strong> @FormatTimeSpan(elapsedTime)</p>
+                                    @if (!string.IsNullOrEmpty(estimatedTimeRemaining))
+                                    {
+                                        <p><strong>⏳ Estimated remaining:</strong> @estimatedTimeRemaining</p>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (isPolling)
+                    {
+                        <button class="btn-danger" @onclick="CancelImport">Cancel Import</button>
+                    }
+                </div>
+            }
+            else if (importResult != null && importResult.Transactions.Any())
+            {
+                <!-- Preview Section -->
+                <div class="preview-section">
+                    <div class="preview-header">
+                        <h4>Preview - @importResult.Transactions.Count transactions found</h4>
+                        <div class="preview-actions">
+                            <button class="btn-secondary" @onclick="CancelImport">Cancel</button>
+                            <button class="btn-primary" @onclick="SaveTransactions">
+                                Save @selectedCount Selected
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (importResult.Errors.Any())
+                    {
+                        <div class="@(HasNewCategoriesMessage() ? "info-banner" : "error-banner")">
+                            @if (HasNewCategoriesMessage())
+                            {
+                                <strong>✨ Import Information:</strong>
+                            }
+                            else
+                            {
+                                <strong>⚠️ Parsing Warnings:</strong>
+                            }
+                            <ul>
+                                @foreach (var error in importResult.Errors)
+                                {
+                                    <li>@error</li>
+                                }
+                            </ul>
+                        </div>
+                    }
+
+                    <!-- Category Summary -->
+                    @if (GetUniqueCategoriesCount() > 0)
+                    {
+                        <div class="category-summary">
+                            <strong>📊 Categories:</strong>
+                            <span>@GetUniqueCategoriesCount() unique categories will be used</span>
+                            @if (GetNewCategoriesCount() > 0)
+                            {
+                                <span class="new-badge">@GetNewCategoriesCount() new</span>
+                            }
+                        </div>
+                    }
+
+                    <div class="transactions-preview">
+                        <table class="preview-table">
+                            <thead>
+                                <tr>
+                                    <th>
+                                        <input type="checkbox" checked="@allSelected" @onchange="ToggleAll" />
+                                    </th>
+                                    <th>Date</th>
+                                    <th>Description</th>
+                                    <th>Amount</th>
+                                    <th>Type</th>
+                                    <th>Category</th>
+                                    <th>Confidence</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var tx in importResult.Transactions)
+                                {
+                                    <tr class="@(tx.Selected ? "" : "deselected")">
+                                        <td>
+                                            <input type="checkbox" @bind="tx.Selected" />
+                                        </td>
+                                        <td>@tx.Date.ToString("yyyy-MM-dd")</td>
+                                        <td>@tx.Description</td>
+                                        <td class="@(tx.Type == TransactionType.Income ? "amount-positive" : "amount-negative")">
+                                            @(tx.Type == TransactionType.Income ? "+" : "-")@tx.Amount.ToString("N2")
+                                        </td>
+                                        <td>
+                                            <span class="type-badge @(tx.Type == TransactionType.Income ? "badge-income" : "badge-expense")">
+                                                @tx.Type
+                                            </span>
+                                        </td>
+                                        <td>
+                                            @tx.CategorySuggestion
+                                            @if (IsNewCategory(tx.CategorySuggestion))
+                                            {
+                                                <span class="new-indicator" title="New category will be created">✨</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <div class="confidence-bar">
+                                                <div class="confidence-fill" style="width: @tx.Confidence%"></div>
+                                                <span>@tx.Confidence%</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <!-- Upload Section -->
+                <div class="upload-section">
+                    <div class="upload-form">
+                        <div class="form-group">
+                            <label>Select Account</label>
+                            <select @bind="selectedAccountId" class="form-control">
+                                <option value="0">-- Select Account --</option>
+                                @if (accounts != null)
+                                {
+                                    @foreach (var account in accounts)
+                                    {
+                                        <option value="@account.Id">@account.Name (@account.Currency)</option>
+                                    }
+                                }
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Upload File (PDF, CSV, TXT)</label>
+                            <InputFile OnChange="HandleFileSelected" accept=".pdf,.csv,.txt" class="file-input" />
+                            @if (!string.IsNullOrEmpty(selectedFileName))
+                            {
+                                <p class="file-name">📄 @selectedFileName (@(selectedFile?.Size / 1024.0 ?? 0).ToString("N0") KB)</p>
+                            }
+                        </div>
+
+                        <div class="form-group">
+                            <label>Additional Instructions (Optional)</label>
+                            <textarea @bind="userInstructions" class="form-control" rows="3"
+                                placeholder="e.g., 'Date format is DD/MM/YYYY' or 'Amount uses comma as decimal separator'"></textarea>
+                        </div>
+
+                        <button class="btn-primary" @onclick="ParseFile" disabled="@(!CanParse)">
+                            🤖 Parse with AI
+                        </button>
+
+                        @if (selectedFile != null && selectedFile.Size > 100000)
+                        {
+                            <div class="file-size-warning">
+                                <strong>⚠️ Large File Detected</strong>
+                                <p>This file (@((selectedFile.Size / 1024.0).ToString("N0")) KB) will be processed in chunks.</p>
+                                <p>Processing may take 3-5 minutes. Please be patient and do not refresh the page.</p>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="info-card">
+                        <h4>📋 How it works</h4>
+                        <ol>
+                            <li>Select the account for imported transactions</li>
+                            <li>Upload your bank statement (PDF, CSV, or TXT - up to 50MB)</li>
+                            <li>AI will extract transactions automatically (supports large files with chunking)</li>
+                            <li><strong>✨ New categories are created automatically</strong></li>
+                            <li>Review and confirm before saving</li>
+                        </ol>
+                        <p class="note">
+                            <strong>File Size Limits:</strong><br />
+                            • Small files (&lt;100 lines): ~5-10 seconds<br />
+                            • Medium files (100-500 lines): ~30-60 seconds<br />
+                            • Large files (500-2000 lines): ~2-5 minutes<br />
+                            <br />
+                            Large files are processed in small chunks (~33 lines each) to ensure reliability.
+                        </p>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="error-message">
+                        ❌ @errorMessage
+                    </div>
+                }
+            }
+        </Authorized>
+        <NotAuthorized>
+            <div class="unauthorized-container">
+                <p>You need to be logged in to import transactions.</p>
+                <p>Redirecting to login...</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+}
+
+@code {
+    private List<Account>? accounts;
+    private List<Category>? existingCategories;
+    private ImportResult? importResult;
+    private int selectedAccountId;
+    private string? selectedFileName;
+    private IBrowserFile? selectedFile;
+    private string? userInstructions;
+    private string? errorMessage;
+    private string loadingMessage = "Loading...";
+    private bool isLoading = true;
+    private bool isAuthChecked = false;
+    private bool allSelected = true;
+
+    // Progress tracking
+    private bool isPolling = false;
+    private CancellationTokenSource? cancellationTokenSource;
+    private DateTime startTime;
+    private TimeSpan elapsedTime;
+    private string estimatedTimeRemaining = "";
+    private System.Threading.Timer? progressTimer;
+
+    private bool CanParse => selectedAccountId > 0 && selectedFile != null;
+    private int selectedCount => importResult?.Transactions.Count(t => t.Selected) ?? 0;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckAuthenticationAndLoadAsync();
+        }
+    }
+
+    private async Task CheckAuthenticationAndLoadAsync()
+    {
+        try
+        {
+            await Task.Delay(500);
+            
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+            
+            isAuthChecked = true;
+            StateHasChanged();
+            
+            if (!isAuthenticated)
+            {
+                await Task.Delay(1500);
+                Navigation.NavigateTo("/login", false);
+                return;
+            }
+
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Import: Authentication check error: {ex.Message}");
+            isAuthChecked = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            accounts = await ApiService.GetAccountsAsync();
+            existingCategories = await ApiService.GetCategoriesAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to load data: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        selectedFile = e.File;
+        selectedFileName = e.File.Name;
+        errorMessage = null;
+    }
+
+    private async Task ParseFile()
+    {
+        if (selectedFile == null || selectedAccountId == 0) return;
+
+        var useAsyncJob = selectedFile.Size > 100000;
+
+        Console.WriteLine($"📤 ParseFile started: {selectedFile.Name}, Size: {selectedFile.Size}, UseAsyncJob: {useAsyncJob}");
+
+        isLoading = true;
+        loadingMessage = useAsyncJob 
+            ? "Starting background processing... Please wait."
+            : "AI is analyzing your file...";
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            Console.WriteLine($"📂 Opening file stream...");
+            // IMPORTANT: Increase max allowed size for large files
+            using var stream = selectedFile.OpenReadStream(maxAllowedSize: 50 * 1024 * 1024); // 50MB
+            
+            if (useAsyncJob)
+            {
+                Console.WriteLine($"🚀 Calling ParseTransactionsAsyncWithJob...");
+                
+                // Create a MemoryStream to read the entire content first
+                using var memoryStream = new MemoryStream();
+                await stream.CopyToAsync(memoryStream);
+                memoryStream.Position = 0;
+                
+                Console.WriteLine($"{DateTime.Now} - 📊 Stream size: {memoryStream.Length} bytes");
+                
+                var jobId = await ApiService.ParseTransactionsAsyncWithJob(
+                    memoryStream,
+                    selectedFile.Name,
+                    selectedAccountId,
+                    userInstructions);
+
+                Console.WriteLine($"📋 Received JobId: {jobId}");
+
+                if (string.IsNullOrEmpty(jobId))
+                {
+                    errorMessage = "Failed to start import job";
+                    Console.WriteLine($"❌ JobId is null or empty!");
+                    return;
+                }
+
+                Console.WriteLine($"🔄 Starting polling for job {jobId}...");
+                await PollForJobCompletionAsync(jobId);
+            }
+            else
+            {
+                Console.WriteLine($"📊 Using synchronous processing...");
+                
+                importResult = await ApiService.ParseTransactionsAsync(
+                    stream,
+                    selectedFile.Name,
+                    selectedAccountId,
+                    userInstructions);
+
+                if (importResult?.Transactions.Any() != true)
+                {
+                    errorMessage = "No transactions found in the file.";
+                    importResult = null;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Parsing failed: {ex.Message}";
+            Console.WriteLine($"❌ Parse error: {ex.GetType().Name}");
+            Console.WriteLine($"❌ Message: {ex.Message}");
+            Console.WriteLine($"❌ Stack trace: {ex.StackTrace}");
+            
+            if (ex.InnerException != null)
+            {
+                Console.WriteLine($"❌ Inner exception: {ex.InnerException.Message}");
+            }
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task PollForJobCompletionAsync(string jobId)
+    {
+        Console.WriteLine($"⏳ Starting to poll for job {jobId}...");
+
+        isPolling = true;
+        startTime = DateTime.Now;
+        cancellationTokenSource = new CancellationTokenSource();
+
+        // Start a timer to update elapsed time every second
+        progressTimer = new System.Threading.Timer(_ =>
+        {
+            elapsedTime = DateTime.Now - startTime;
+            InvokeAsync(StateHasChanged);
+        }, null, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+
+        try
+        {
+            while (!cancellationTokenSource.Token.IsCancellationRequested)
+            {
+                Console.WriteLine($"🔍 Polling for job status...");
+                await Task.Delay(5000, cancellationTokenSource.Token); // Poll every 5 seconds
+
+                try
+                {
+                    var job = await ApiService.GetImportJobStatusAsync(jobId);
+
+                    Console.WriteLine($"📊 Job status: {job?.Status}, Chunks: {job?.ProcessedChunks}/{job?.TotalChunks}, Transactions: {job?.TransactionsFound}");
+
+                    if (job == null)
+                    {
+                        errorMessage = "Import job not found";
+                        Console.WriteLine($"❌ Job not found!");
+                        return;
+                    }
+
+                    // Update loading message with progress
+                    if (job.TotalChunks > 0)
+                    {
+                        loadingMessage = $"Processing... {job.ProcessedChunks}/{job.TotalChunks} chunks ({job.TransactionsFound} transactions found)";
+
+                        // Calculate estimated time remaining
+                        if (job.ProcessedChunks > 0 && elapsedTime.TotalSeconds > 0)
+                        {
+                            var timePerChunk = elapsedTime.TotalSeconds / job.ProcessedChunks;
+                            var remainingChunks = job.TotalChunks - job.ProcessedChunks;
+                            var estimatedSecondsRemaining = timePerChunk * remainingChunks;
+                            estimatedTimeRemaining = FormatTimeSpan(TimeSpan.FromSeconds(estimatedSecondsRemaining));
+                        }
+
+                        StateHasChanged();
+                    }
+
+                    if (job.Status == ImportJobStatus.Completed)
+                    {
+                        Console.WriteLine($"✅ Job completed! Transactions: {job.Result?.Transactions?.Count ?? 0}");
+                        importResult = job.Result;
+
+                        if (importResult?.Transactions.Any() != true)
+                        {
+                            errorMessage = "No transactions found in the file.";
+                            importResult = null;
+                        }
+                        return;
+                    }
+                    else if (job.Status == ImportJobStatus.Failed)
+                    {
+                        Console.WriteLine($"❌ Job failed: {string.Join(", ", job.Errors)}");
+                        errorMessage = $"Import failed: {string.Join(", ", job.Errors)}";
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"⚠️ Polling error: {ex.Message}");
+                    // Continue polling even on errors - the job might still be running
+                }
+            }
+
+            // Only reached if user cancelled
+            errorMessage = "Import cancelled by user.";
+            Console.WriteLine($"🛑 Import cancelled by user");
+        }
+        catch (TaskCanceledException)
+        {
+            errorMessage = "Import cancelled by user.";
+            Console.WriteLine($"🛑 Import cancelled by user");
+        }
+        finally
+        {
+            isPolling = false;
+            progressTimer?.Dispose();
+            progressTimer = null;
+            cancellationTokenSource?.Dispose();
+            cancellationTokenSource = null;
+        }
+    }
+
+    private async Task SaveTransactions()
+    {
+        if (importResult == null) return;
+
+        var selectedTransactions = importResult.Transactions.Where(t => t.Selected).ToList();
+        if (!selectedTransactions.Any())
+        {
+            errorMessage = "Please select at least one transaction to save.";
+            return;
+        }
+
+        isLoading = true;
+        var newCategoriesCount = GetNewCategoriesCount();
+        loadingMessage = newCategoriesCount > 0 
+            ? $"Creating {newCategoriesCount} new categories and saving {selectedTransactions.Count} transactions..."
+            : $"Saving {selectedTransactions.Count} transactions...";
+        StateHasChanged();
+
+        try
+        {
+            var userProfile = await AuthService.GetUserProfileAsync();
+            if (userProfile == null)
+            {
+                errorMessage = "User profile not found.";
+                isLoading = false;
+                return;
+            }
+
+            var savedCount = await ApiService.SaveImportedTransactionsAsync(
+                selectedTransactions,
+                selectedAccountId,
+                userProfile.Id);
+
+            // Navigate to transactions page
+            Navigation.NavigateTo($"/transactions?imported={savedCount}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Save failed: {ex.Message}";
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void CancelImport()
+    {
+        // Cancel ongoing polling if active
+        if (isPolling)
+        {
+            cancellationTokenSource?.Cancel();
+            Console.WriteLine("🛑 User requested import cancellation");
+        }
+
+        // Clear import state
+        importResult = null;
+        selectedFile = null;
+        selectedFileName = null;
+        userInstructions = null;
+        errorMessage = null;
+        isPolling = false;
+        estimatedTimeRemaining = "";
+    }
+
+    private void ToggleAll(ChangeEventArgs e)
+    {
+        allSelected = (bool)(e.Value ?? false);
+        if (importResult != null)
+        {
+            foreach (var tx in importResult.Transactions)
+            {
+                tx.Selected = allSelected;
+            }
+        }
+    }
+
+    private bool IsNewCategory(string? categoryName)
+    {
+        if (string.IsNullOrEmpty(categoryName) || existingCategories == null)
+            return false;
+
+        return !existingCategories.Any(c => c.Name.Equals(categoryName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private int GetUniqueCategoriesCount()
+    {
+        return importResult?.Transactions
+            .Where(t => !string.IsNullOrEmpty(t.CategorySuggestion))
+            .Select(t => t.CategorySuggestion)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count() ?? 0;
+    }
+
+    private int GetNewCategoriesCount()
+    {
+        if (importResult == null || existingCategories == null)
+            return 0;
+
+        return importResult.Transactions
+            .Where(t => !string.IsNullOrEmpty(t.CategorySuggestion))
+            .Select(t => t.CategorySuggestion!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count(cat => !existingCategories.Any(ec => ec.Name.Equals(cat, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private bool HasNewCategoriesMessage()
+    {
+        return importResult?.Errors.Any(e => e.Contains("New categories will be created")) ?? false;
+    }
+
+    private string FormatTimeSpan(TimeSpan timeSpan)
+    {
+        if (timeSpan.TotalHours >= 1)
+        {
+            return $"{(int)timeSpan.TotalHours}h {timeSpan.Minutes}m {timeSpan.Seconds}s";
+        }
+        else if (timeSpan.TotalMinutes >= 1)
+        {
+            return $"{(int)timeSpan.TotalMinutes}m {timeSpan.Seconds}s";
+        }
+        else
+        {
+            return $"{timeSpan.Seconds}s";
+        }
+    }
+}

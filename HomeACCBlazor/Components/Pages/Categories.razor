@@ -1,0 +1,236 @@
+﻿@page "/categories"
+@rendermode InteractiveServer
+@using HomeACCBlazor.Services
+@using HomeACCBlazor.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@inject ApiService ApiService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Categories - HomeACC</PageTitle>
+
+@if (!isAuthChecked)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Checking authentication...</p>
+    </div>
+}
+else
+{
+    <AuthorizeView>
+        <Authorized Context="authContext">
+            <h3>Categories</h3>
+
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Loading categories...</p>
+                </div>
+            }
+            else
+            {
+                <button class="btn-primary" @onclick="ShowCreateForm">+ New Category</button>
+
+                @if (showForm)
+                {
+                    <div class="form-card">
+                        <h4>@(editingCategory?.Id > 0 ? "Edit Category" : "New Category")</h4>
+                        <EditForm Model="editingCategory" OnValidSubmit="SaveCategory">
+                            <div class="form-group">
+                                <label>Name</label>
+                                <InputText @bind-Value="editingCategory.Name" class="form-control" placeholder="e.g., Groceries, Rent, Salary" />
+                            </div>
+                            <div class="form-group">
+                                <label>Type</label>
+                                <InputSelect @bind-Value="editingCategory.CategoryType" class="form-control">
+                                    <option value="">-- Select Type --</option>
+                                    <option value="Income">Income</option>
+                                    <option value="Expense">Expense</option>
+                                </InputSelect>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Icon (Emoji)</label>
+                                    <InputText @bind-Value="editingCategory.Icon" class="form-control" placeholder="🛒" maxlength="2" />
+                                </div>
+                                <div class="form-group">
+                                    <label>Color</label>
+                                    <input type="color" @bind="editingCategory.Color" class="form-control color-input" />
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="submit" class="btn-primary">Save</button>
+                                <button type="button" class="btn-secondary" @onclick="CancelEdit">Cancel</button>
+                            </div>
+                        </EditForm>
+                    </div>
+                }
+
+                <div class="categories-grid">
+                    @if (categories != null && categories.Any())
+                    {
+                        foreach (var category in categories)
+                        {
+                            <div class="category-card" style="border-left: 4px solid @(category.Color ?? "#667eea")">
+                                <div class="category-header">
+                                    <span class="category-icon">@(category.Icon ?? "📁")</span>
+                                    <div class="category-info">
+                                        <h4>@category.Name</h4>
+                                        <span class="category-type @(category.CategoryType == "Income" ? "type-income" : "type-expense")">
+                                            @category.CategoryType
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="card-actions">
+                                    <button @onclick="() => EditCategory(category)" class="btn-edit">Edit</button>
+                                    <button @onclick="() => DeleteCategory(category.Id)" class="btn-danger">Delete</button>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p class="no-data">No categories found. Create your first category!</p>
+                    }
+                </div>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <div class="unauthorized-container">
+                <p>You need to be logged in to view categories.</p>
+                <p>Redirecting to login...</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+}
+
+@code {
+    private List<Category>? categories;
+    private Category editingCategory = new();
+    private bool showForm = false;
+    private bool isLoading = true;
+    private bool isAuthChecked = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckAuthenticationAndLoadAsync();
+        }
+    }
+
+    private async Task CheckAuthenticationAndLoadAsync()
+    {
+        try
+        {
+            Console.WriteLine("Categories: Checking authentication...");
+            await Task.Delay(500);
+
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var isAuthenticated = authState.User?.Identity?.IsAuthenticated ?? false;
+
+            Console.WriteLine($"Categories: Auth check complete - IsAuthenticated: {isAuthenticated}");
+
+            isAuthChecked = true;
+            StateHasChanged();
+
+            if (!isAuthenticated)
+            {
+                Console.WriteLine("Categories: User not authenticated, redirecting to login");
+                await Task.Delay(1500);
+                Navigation.NavigateTo("/login", false);
+                return;
+            }
+
+            await LoadCategoriesAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Categories: Authentication check error: {ex.Message}");
+            isAuthChecked = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadCategoriesAsync()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            Console.WriteLine("Categories: Loading categories data...");
+            categories = await ApiService.GetCategoriesAsync();
+            Console.WriteLine($"Categories: Loaded {categories?.Count ?? 0} categories");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading categories: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ShowCreateForm()
+    {
+        editingCategory = new Category { Color = "#667eea", Icon = "📁" };
+        showForm = true;
+    }
+
+    private void EditCategory(Category category)
+    {
+        editingCategory = new Category
+        {
+            Id = category.Id,
+            Name = category.Name,
+            CategoryType = category.CategoryType,
+            Color = category.Color,
+            Icon = category.Icon,
+            UserId = category.UserId,
+            IsActive = category.IsActive
+        };
+        showForm = true;
+    }
+
+    private async Task SaveCategory()
+    {
+        var userProfile = await AuthService.GetUserProfileAsync();
+        if (userProfile != null)
+        {
+            editingCategory.UserId = userProfile.Id;
+        }
+
+        if (editingCategory.Id > 0)
+        {
+            // Update will be implemented when API supports it
+            Console.WriteLine("Update category not yet implemented in API");
+        }
+        else
+        {
+            await ApiService.CreateCategoryAsync(editingCategory);
+        }
+
+        showForm = false;
+        await LoadCategoriesAsync();
+    }
+
+    private void CancelEdit()
+    {
+        showForm = false;
+        editingCategory = new();
+    }
+
+    private async Task DeleteCategory(int id)
+    {
+        // Delete will be implemented when API supports it
+        Console.WriteLine($"Delete category {id} not yet implemented in API");
+        await Task.CompletedTask;
+    }
+}
